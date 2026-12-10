@@ -1234,3 +1234,90 @@ func longEdgePoints*(
     let (p, q) = if cmpVec(a, b) <= 0: (a, b) else: (b, a)
     for i in 1..<n:
       outp.add(p + (q - p) * (float(i) / float(n)))
+
+# ---------------------------------------------------------------------------
+# Localization helpers
+# ---------------------------------------------------------------------------
+
+## Exact (separating-axis) triangle / axis-aligned box overlap test
+## (Akenine-Moeller), with a tiny relative slack so touching overlaps.
+func triOverlapsAabb*(t: array[3, Vec3], bb: Aabb): bool =
+  let c = (bb.min + bb.max) * 0.5
+  let h = (bb.max - bb.min) * 0.5
+  let v = [t[0] - c, t[1] - c, t[2] - c]
+  let slack = 1e-12 * (h.x + h.y + h.z + 1.0)
+  let axisSep = proc(ax: Vec3): bool =
+    let p = [v[0].dot(ax), v[1].dot(ax), v[2].dot(ax)]
+    let r = h.x * abs(ax.x) + h.y * abs(ax.y) + h.z * abs(ax.z)
+    fmin(fmin(p[0], p[1]), p[2]) > r + slack or
+      fmax(fmax(p[0], p[1]), p[2]) < -r - slack
+  let e = [v[1] - v[0], v[2] - v[1], v[0] - v[2]]
+  let units = [Vec3X, Vec3Y, Vec3Z]
+  for u in units:
+    if axisSep(u):
+      return false
+  let n = e[0].cross(e[1])
+  if axisSep(n):
+    return false
+  for ei in e:
+    for u in units:
+      let ax = u.cross(ei)
+      if ax.lenSq() > 1e-300 and axisSep(ax):
+        return false
+  true
+
+## Connected face groups of a mesh, by shared edges (union-find over faces).
+proc connectedFaceGroups*(mesh: PolyMesh): seq[seq[int]] =
+  let nFaces = mesh.faces.len
+  var edges: seq[(uint32, uint32, uint32)] =
+    newSeqOfCap[(uint32, uint32, uint32)](nFaces * 4)
+  for fi, f in mesh.faces:
+    let n = f.verts.len
+    let fi32 = uint32(fi)
+    for i in 0..<n:
+      let u = f.verts[i]
+      let v = f.verts[(i + 1) mod n]
+      if u != v:
+        let (a, b) =
+          if u < v: (uint32(u), uint32(v))
+          else: (uint32(v), uint32(u))
+        edges.add((a, b, fi32))
+  edges.sort(proc(x, y: (uint32, uint32, uint32)): int =
+    result = cmp(x[0], y[0])
+    if result == 0:
+      result = cmp(x[1], y[1])
+  )
+
+  var parent = newSeq[uint32](nFaces)
+  for i in 0..<nFaces:
+    parent[i] = uint32(i)
+  proc find(parent: var seq[uint32], x0: uint32): uint32 =
+    var x = x0
+    while parent[int(x)] != x:
+      let gp = parent[int(parent[int(x)])]
+      parent[int(x)] = gp
+      x = gp
+    x
+
+  var i = 0
+  let m = edges.len
+  while i < m:
+    let (u, v, f0) = edges[i]
+    var j = i + 1
+    while j < m and edges[j][0] == u and edges[j][1] == v:
+      let ra = find(parent, f0)
+      let rb = find(parent, edges[j][2])
+      if ra != rb:
+        parent[int(rb)] = ra
+      inc j
+    i = j
+
+  var rootToCid = newSeq[uint32](nFaces)
+  for x in mitems(rootToCid):
+    x = high(uint32)
+  for fi in 0..<nFaces:
+    let r = int(find(parent, uint32(fi)))
+    if rootToCid[r] == high(uint32):
+      rootToCid[r] = uint32(result.len)
+      result.add @[]
+    result[int(rootToCid[r])].add fi

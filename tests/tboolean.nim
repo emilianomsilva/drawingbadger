@@ -342,3 +342,30 @@ suite "boolean repair scaffolding":
     check outp.len == 0
     longEdgePoints(t, Inf, Aabb(min: vec3(-1, -1, -1), max: vec3(3, 2, 1)), noFrozen(), outp)
     check outp.len == 0
+
+suite "boolean localization helpers":
+  test "triangle vs aabb":
+    let t = [vec3(0, 0, 0), vec3(1, 0, 0), vec3(0, 1, 0)]
+    check triOverlapsAabb(t, Aabb(min: vec3(-0.1, -0.1, -0.1), max: vec3(0.2, 0.2, 0.1)))
+    check triOverlapsAabb(t, Aabb(min: vec3(-1, -1, -1), max: vec3(2, 2, 1)))
+    check not triOverlapsAabb(t, Aabb(min: vec3(5, 5, 5), max: vec3(6, 6, 6)))
+    # Triangle passes through the box while its vertices are all outside it.
+    let crossing = [vec3(-1, 0.5, 0.5), vec3(3, 0.5, 0.5), vec3(1, 0.5, -1)]
+    check triOverlapsAabb(crossing, Aabb(min: vec3(0, 0, 0), max: vec3(1, 1, 1)))
+    # Parallel and offset: separated along a face normal.
+    let offset = [vec3(-1, 0.5, 5.0), vec3(3, 0.5, 5.0), vec3(1, 0.5, 4.0)]
+    check not triOverlapsAabb(offset, Aabb(min: vec3(0, 0, 0), max: vec3(1, 1, 1)))
+
+  test "connected face groups":
+    let box = makeBox(1.0, 1.0, 1.0, 0)
+    let one = connectedFaceGroups(box)
+    check one.len == 1
+    check one[0].len == 6
+    var merged = makeBox(1.0, 1.0, 1.0, 0)
+    var second = makeBox(1.0, 1.0, 1.0, 0)
+    second.translate(vec3(10, 0, 0))
+    merged.appendMesh(second)
+    let two = connectedFaceGroups(merged)
+    check two.len == 2
+    check two[0].len + two[1].len == 12
+    check connectedFaceGroups(newPolyMesh()).len == 0
