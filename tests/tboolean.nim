@@ -465,3 +465,127 @@ suite "boolean local patch selection":
     let wide = selectLocalPatch(a, b, identityNormFrame(), true)
     check wide.isSome
     check wide.get.patch.len >= patch.patch.len
+
+proc spliceCube(): PolyMesh =
+  result = newPolyMesh()
+  discard result.addVert(vec3(0, 0, 0)) # 0
+  discard result.addVert(vec3(1, 0, 0)) # 1
+  discard result.addVert(vec3(1, 1, 0)) # 2
+  discard result.addVert(vec3(0, 1, 0)) # 3
+  discard result.addVert(vec3(0, 0, 1)) # 4
+  discard result.addVert(vec3(1, 0, 1)) # 5
+  discard result.addVert(vec3(1, 1, 1)) # 6
+  discard result.addVert(vec3(0, 1, 1)) # 7
+  discard result.addFace(@[0, 3, 2, 1], 0, none(string)) # bottom
+  discard result.addFace(@[4, 5, 6, 7], 0, none(string)) # top
+  discard result.addFace(@[0, 1, 5, 4], 0, none(string)) # front
+  discard result.addFace(@[1, 2, 6, 5], 0, none(string)) # right
+  discard result.addFace(@[2, 3, 7, 6], 0, none(string)) # back
+  discard result.addFace(@[3, 0, 4, 7], 0, none(string)) # left
+
+proc topPatch(m: PolyMesh): LocalPatch =
+  const Top = 1
+  var keep: seq[int] = @[]
+  for i in 0..<m.faces.len:
+    if i != Top:
+      keep.add i
+  var usedPatch = newSeq[bool](m.verts.len)
+  var usedKeep = newSeq[bool](m.verts.len)
+  for vi in m.faces[Top].verts:
+    usedPatch[vi] = true
+  for fi in keep:
+    for vi in m.faces[fi].verts:
+      usedKeep[vi] = true
+  var seamKeys: seq[(array[3, uint64], int)] = @[]
+  var patchVkeys: seq[(array[3, uint64], int)] = @[]
+  for v in 0..<m.verts.len:
+    if usedPatch[v] and usedKeep[v]:
+      seamKeys.add (frozenKey(m.verts[v]), v)
+    if usedPatch[v]:
+      patchVkeys.add (frozenKey(m.verts[v]), v)
+  sort(seamKeys, proc(x, y: (array[3, uint64], int)): int = cmpKey3(x[0], y[0]))
+  sort(patchVkeys, proc(x, y: (array[3, uint64], int)): int = cmpKey3(x[0], y[0]))
+  var seamEdges: seq[(array[3, uint64], array[3, uint64])] = @[]
+  for i in 0..<4:
+    let u = m.faces[Top].verts[i]
+    let v = m.faces[Top].verts[(i + 1) mod 4]
+    let ku = frozenKey(m.verts[u])
+    let kv = frozenKey(m.verts[v])
+    seamEdges.add(if cmpKey3(ku, kv) <= 0: (ku, kv) else: (kv, ku))
+  sort(seamEdges, proc(x, y: (array[3, uint64], array[3, uint64])): int = cmpKeyPair(x, y))
+  var seamKeepPos: seq[int] = @[]
+  for ki, fi in keep:
+    for vi in m.faces[fi].verts:
+      if usedPatch[vi] and usedKeep[vi]:
+        seamKeepPos.add ki
+        break
+  LocalPatch(
+    patch: @[Top],
+    keep: keep,
+    seamKeepPos: seamKeepPos,
+    seamKeys: seamKeys,
+    patchVkeys: patchVkeys,
+    seamEdges: seamEdges,
+    classify: @[],
+    aBounds: m.aabb(),
+  )
+
+proc topPatchMesh(m: PolyMesh, reversed: bool): PolyMesh =
+  result = newPolyMesh()
+  for vi in [4, 5, 6, 7]:
+    discard result.addVert(m.verts[vi])
+  if reversed:
+    discard result.addFace(@[0, 2, 1], 0, none(string))
+    discard result.addFace(@[0, 3, 2], 0, none(string))
+  else:
+    discard result.addFace(@[0, 1, 2], 0, none(string))
+    discard result.addFace(@[0, 2, 3], 0, none(string))
+
+suite "boolean splice proof":
+  test "pinched vertex counting":
+    var bowtie = newPolyMesh()
+    discard bowtie.addVert(vec3(0, 0, 0))
+    discard bowtie.addVert(vec3(1, 0, 0))
+    discard bowtie.addVert(vec3(0, 1, 0))
+    discard bowtie.addVert(vec3(-1, 0, 0))
+    discard bowtie.addVert(vec3(0, -1, 0))
+    discard bowtie.addFace(@[0, 1, 2], 0, none(string))
+    discard bowtie.addFace(@[0, 3, 4], 0, none(string))
+    # On an open mesh every boundary vertex also fails the single-fan test.
+    check pinchedVertexCount(bowtie, none(seq[bool])) == 5
+    check pinchedVertexCount(spliceCube(), none(seq[bool])) == 0
+    var onlyShared = newSeq[bool](bowtie.verts.len)
+    onlyShared[0] = true
+    check pinchedVertexCount(bowtie, some(onlyShared)) == 1
+    var onlyNone = newSeq[bool](bowtie.verts.len)
+    check pinchedVertexCount(bowtie, some(onlyNone)) == 0
+
+  test "prepare and finish splice":
+    let cube = spliceCube()
+    let lp = topPatch(cube)
+    let pm = topPatchMesh(cube, false)
+    let prep = prepareSplice(lp, cube, pm, proc(p: Vec3): Vec3 = p)
+    check prep.isSome
+    check prep.get.newWorldVerts.len == 0
+    check prep.get.patchFaces.len == 2
+    let finished = finishSpliceBorrowed(lp, cube, prep.get, 99'u32)
+    check finished.faces.len == 7
+    check finished.verts.len == 8
+    for i in 0..<5:
+      check finished.faces[i].opId == 99'u32
+      check finished.faces[i].uvs.len == 0
+
+  test "splice rejects a lost seam vertex":
+    let cube = spliceCube()
+    let lp = topPatch(cube)
+    var pm = newPolyMesh()
+    for vi in [4, 5, 6]:
+      discard pm.addVert(cube.verts[vi])
+    discard pm.addFace(@[0, 1, 2], 0, none(string))
+    check prepareSplice(lp, cube, pm, proc(p: Vec3): Vec3 = p).isNone
+
+  test "splice rejects inconsistent seam orientation":
+    let cube = spliceCube()
+    let lp = topPatch(cube)
+    let pm = topPatchMesh(cube, true)
+    check prepareSplice(lp, cube, pm, proc(p: Vec3): Vec3 = p).isNone

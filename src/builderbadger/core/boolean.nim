@@ -1085,7 +1085,7 @@ func cmpKey3*(a, b: array[3, uint64]): int =
     if a[i] > b[i]: return 1
   0
 
-func cmpKeyPair(a, b: (array[3, uint64], array[3, uint64])): int =
+func cmpKeyPair*(a, b: (array[3, uint64], array[3, uint64])): int =
   result = cmpKey3(a[0], b[0])
   if result == 0:
     result = cmpKey3(a[1], b[1])
@@ -1813,3 +1813,180 @@ proc selectLocalPatch*(
     classify: classify,
     aBounds: aBounds,
   ))
+
+# ---------------------------------------------------------------------------
+# Splice proof
+# ---------------------------------------------------------------------------
+
+## Vertices (restricted to `only` when given) whose incident corner wedges do
+## not chain into exactly one closed fan: pinched / bow-tie vertices that
+## edge-based manifold counts miss. Expects a closed mesh around them.
+func pinchedVertexCountFaces*(
+    faces: openArray[Face], faceHint: int, only: Option[seq[bool]]): int =
+  var wedges: seq[(int, int, int)] = newSeqOfCap[(int, int, int)](faceHint * 3)
+  for f in faces:
+    let n = f.verts.len
+    for i in 0..<n:
+      let v = f.verts[i]
+      if only.isNone or (v < only.get.len and only.get[v]):
+        wedges.add((v, f.verts[(i + n - 1) mod n], f.verts[(i + 1) mod n]))
+  sort(wedges)
+  var i = 0
+  while i < wedges.len:
+    var j = i + 1
+    while j < wedges.len and wedges[j][0] == wedges[i][0]:
+      inc j
+    let fan = wedges[i..<j]
+    # Walk wedge -> the wedge whose `prev` is this one's `next`; one cycle must cover all.
+    var singleCycle = true
+    for k in 0..<max(fan.len - 1, 0):
+      if fan[k][1] == fan[k + 1][1]:
+        singleCycle = false
+        break
+    if singleCycle:
+      var cur = fan[0][2]
+      var steps = 1
+      while cur != fan[0][1] and steps <= fan.len:
+        var lo = 0
+        var hi = fan.len - 1
+        var found = -1
+        while lo <= hi:
+          let mid = (lo + hi) div 2
+          if fan[mid][1] == cur:
+            found = mid
+            break
+          if fan[mid][1] < cur: lo = mid + 1
+          else: hi = mid - 1
+        if found < 0:
+          break
+        cur = fan[found][2]
+        inc steps
+      singleCycle = cur == fan[0][1] and steps == fan.len
+    if not singleCycle:
+      inc result
+    i = j
+
+func pinchedVertexCount*(mesh: PolyMesh, only: Option[seq[bool]]): int =
+  pinchedVertexCountFaces(mesh.faces, mesh.faces.len, only)
+
+type
+  PreparedSplice* = object
+    shell*: PolyMesh
+    newWorldVerts*: seq[Vec3]
+    patchFaces*: seq[Face]
+
+## Validate and prepare splicing the rebuilt patch `m` (working coordinates,
+## `toWorld` maps back) onto the kept faces of operand `a`. None unless every
+## seam vertex survives, every seam edge is shared by exactly two oppositely
+## oriented faces, and every touched vertex has a single closed fan.
+proc prepareSplice*(
+    lp: LocalPatch,
+    a: PolyMesh,
+    m0: PolyMesh,
+    toWorld: proc(p: Vec3): Vec3 {.closure.},
+): Option[PreparedSplice] =
+  var shell = m0
+  let patchVerts = shell.verts
+  shell.verts.setLen(0)
+  var patchFaces = shell.faces
+  shell.faces.setLen(0)
+  let origNv = a.verts.len
+  var newWorldVerts: seq[Vec3] = @[]
+  var seamHit = newSeq[bool](lp.seamKeys.len)
+  var remap = newSeqOfCap[int](patchVerts.len)
+  for p in patchVerts:
+    let key = frozenKey(p)
+    let seamIdx = block:
+      var found = -1
+      var lo = 0
+      var hi = lp.seamKeys.len - 1
+      while lo <= hi:
+        let mid = (lo + hi) div 2
+        let c = cmpKey3(lp.seamKeys[mid][0], key)
+        if c == 0:
+          found = mid
+          break
+        if c < 0: lo = mid + 1
+        else: hi = mid - 1
+      found
+    if seamIdx >= 0:
+      seamHit[seamIdx] = true
+    var pvIdx = -1
+    var lo = 0
+    var hi = lp.patchVkeys.len - 1
+    while lo <= hi:
+      let mid = (lo + hi) div 2
+      let c = cmpKey3(lp.patchVkeys[mid][0], key)
+      if c == 0:
+        pvIdx = mid
+        break
+      if c < 0: lo = mid + 1
+      else: hi = mid - 1
+    if pvIdx >= 0:
+      remap.add lp.patchVkeys[pvIdx][1]
+    else:
+      remap.add origNv + newWorldVerts.len
+      newWorldVerts.add toWorld(p)
+  # A seam vertex the patch lost would leave a T-junction.
+  for hit in seamHit:
+    if not hit:
+      return none(PreparedSplice)
+  for f in mitems(patchFaces):
+    for vi in mitems(f.verts):
+      vi = remap[vi]
+
+  let totalNv = origNv + newWorldVerts.len
+  # Seam proof: every edge between two seam vertices must be used exactly
+  # twice, in opposite directions, across kept and rebuilt faces together.
+  var isSeam = newSeq[bool](totalNv)
+  for item in lp.seamKeys:
+    isSeam[item[1]] = true
+  var half: seq[uint64] = newSeqOfCap[uint64](lp.seamEdges.len * 2 + 16)
+  var relevant: seq[Face] = @[]
+  for ki in lp.seamKeepPos:
+    relevant.add a.faces[lp.keep[ki]]
+  for f in patchFaces:
+    relevant.add f
+  for f in relevant:
+    let n = f.verts.len
+    for i in 0..<n:
+      let u = f.verts[i]
+      let v = f.verts[(i + 1) mod n]
+      if u != v and isSeam[u] and isSeam[v]:
+        if u < v:
+          half.add((uint64(u) shl 33) or (uint64(v) shl 1))
+        else:
+          half.add((uint64(v) shl 33) or (uint64(u) shl 1) or 1'u64)
+  sort(half)
+  var i = 0
+  while i < half.len:
+    var j = i + 1
+    while j < half.len and (half[j] shr 1) == (half[i] shr 1):
+      inc j
+    if j - i != 2 or (half[i] xor half[i + 1]) != 1:
+      return none(PreparedSplice)
+    i = j
+  # Vertex links: every vertex the rebuilt faces use must have one closed fan.
+  var inPatchV = newSeq[bool](totalNv)
+  for f in patchFaces:
+    for vi in f.verts:
+      inPatchV[vi] = true
+  if pinchedVertexCountFaces(relevant, relevant.len, some(inPatchV)) > 0:
+    return none(PreparedSplice)
+  some(PreparedSplice(shell: shell, newWorldVerts: newWorldVerts, patchFaces: patchFaces))
+
+## Finish the splice without consuming `a`: kept faces cloned, patch appended.
+proc finishSpliceBorrowed*(
+    lp: LocalPatch, a: PolyMesh, prep: PreparedSplice, opId: uint32): PolyMesh =
+  result = prep.shell
+  result.verts.add a.verts
+  result.verts.add prep.newWorldVerts
+  for fi in lp.keep:
+    var f = a.faces[fi]
+    # Same attributes a global boolean gives every surviving face of A.
+    f.opId = opId
+    f.uvs.setLen(0)
+    f.colors.setLen(0)
+    result.faces.add f
+  result.faces.add prep.patchFaces
+  result.compactUnusedVerts()
