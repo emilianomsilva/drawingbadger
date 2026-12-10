@@ -589,3 +589,39 @@ suite "boolean splice proof":
     let lp = topPatch(cube)
     let pm = topPatchMesh(cube, true)
     check prepareSplice(lp, cube, pm, proc(p: Vec3): Vec3 = p).isNone
+
+suite "boolean owned splice":
+  test "face signature is rotation invariant for triangles":
+    var m = newPolyMesh()
+    discard m.addVert(vec3(0, 0, 0))
+    discard m.addVert(vec3(1, 0, 0))
+    discard m.addVert(vec3(0, 1, 0))
+    discard m.addFace(@[0, 1, 2], 0, none(string))
+    let s012 = faceGeomSignature(m, 0)
+    m.faces[0].verts = @[1, 2, 0]
+    let s120 = faceGeomSignature(m, 0)
+    m.faces[0].verts = @[0, 2, 1]
+    let s021 = faceGeomSignature(m, 0)
+    check s012 == s120
+    check s012 != s021
+
+  test "finish owned splice and reconstruct a":
+    let orig = spliceCube()
+    var cube = spliceCube()
+    let lp = topPatch(cube)
+    let prep = prepareSplice(lp, cube, topPatchMesh(cube, false), proc(p: Vec3): Vec3 = p).get
+    let (outp, sigs, saved) = finishSpliceOwned(lp, cube, prep, 77'u32)
+    check outp.faces.len == 7
+    check outp.verts.len == 8
+    check sigs.len == 1
+    check cube.faces.len == 0
+    check saved.origNv == 8
+    check saved.origNf == 6
+    check saved.keptLen == 5
+    check saved.removedPatch.len == 1
+    check saved.removedPatch[0][0] == 1
+    check outp.faces[0].opId == 77'u32
+    let restored = reconstructA(saved, outp)
+    check restored.verts == orig.verts
+    check restored.faces.len == 6
+    check restored.faces[1].verts == orig.faces[1].verts

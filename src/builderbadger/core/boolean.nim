@@ -6,7 +6,7 @@
 ## ray/triangle predicate, ray-parity inside tests, and the Generalized
 ## Winding Number fallback. The arrangement/split/repair stages follow.
 
-import std/[algorithm, math, options]
+import std/[algorithm, bitops, math, options]
 import ./[analytic, bvh4, cdt, mesh, vecmath]
 
 const PlaneEps = 1e-7
@@ -1990,3 +1990,152 @@ proc finishSpliceBorrowed*(
     result.faces.add f
   result.faces.add prep.patchFaces
   result.compactUnusedVerts()
+
+# ---------------------------------------------------------------------------
+# Owned splice and undo token
+# ---------------------------------------------------------------------------
+
+## 128-bit geometry signature of a face, used to match rebuilt faces.
+func faceGeomSignature*(mesh: PolyMesh, fi: int): Fingerprint =
+  let fv = mesh.faces[fi].verts
+  let key = proc(vi: int): array[3, uint64] =
+    let p = mesh.verts[vi]
+    [cast[uint64](p.x), cast[uint64](p.y), cast[uint64](p.z)]
+  var start = 0
+  if fv.len == 3:
+    var best = key(fv[0])
+    for k in 1..<3:
+      let kk = key(fv[k])
+      if (kk[0], kk[1], kk[2]) < (best[0], best[1], best[2]):
+        best = kk
+        start = k
+  var a = 0x6A09_E667_F3BC_C908'u64 xor uint64(fv.len)
+  var b = 0xBB67_AE85_84CA_A73B'u64
+  for k in 0..<fv.len:
+    let kk = key(fv[(start + k) mod fv.len])
+    for w in kk:
+      a = (rotateLeftBits(a, 23) xor w) * 0x9E37_79B9_7F4A_7C15'u64
+      b = ((b xor rotateLeftBits(w, 31)) * 0xC2B2_AE3D_27D4_EB4F'u64).rotateLeftBits(29)
+  Fingerprint(a: a xor (b shr 7), b: b xor rotateLeftBits(a, 13))
+
+type
+  SavedFaceAttr* = tuple[keptIdx: int, uvs: seq[array[2, float32]], colors: seq[array[4, float32]]]
+
+  ## Undo token for rare post-boolean fallbacks after an owned splice.
+  SavedSplice* = object
+    origNv*: int
+    origNf*: int
+    origVerts*: seq[Vec3]
+    keptLen*: int
+    keptToOrigV*: Option[seq[int]]
+    removedPatch*: seq[(int, Face)]
+    keptOpIds*: seq[uint32]
+    savedAttrs*: seq[SavedFaceAttr]
+    materials*: seq[Material]
+    surfaces*: seq[AnalyticSurface]
+    shellA*: PolyMesh
+
+## Reconstruct operand A from a finished splice result and its undo token.
+proc reconstructA*(saved: SavedSplice, res: PolyMesh): PolyMesh =
+  result = saved.shellA
+  result.verts = saved.origVerts
+  result.materials = saved.materials
+  result.surfaces = saved.surfaces
+  result.faces = newSeqOfCap[Face](saved.origNf)
+  var patchIdx = 0
+  var attrIdx = 0
+  var ki = 0
+  for fi in 0..<saved.origNf:
+    if patchIdx < saved.removedPatch.len and saved.removedPatch[patchIdx][0] == fi:
+      result.faces.add saved.removedPatch[patchIdx][1]
+      inc patchIdx
+    elif ki < saved.keptLen:
+      var f = res.faces[ki]
+      if saved.keptToOrigV.isSome:
+        let invV = saved.keptToOrigV.get
+        for vi in mitems(f.verts):
+          vi = invV[vi]
+      f.opId = saved.keptOpIds[ki]
+      if attrIdx < saved.savedAttrs.len and saved.savedAttrs[attrIdx][0] == ki:
+        f.uvs = saved.savedAttrs[attrIdx][1]
+        f.colors = saved.savedAttrs[attrIdx][2]
+        inc attrIdx
+      result.faces.add f
+      inc ki
+
+## Consume `a` in place after `prepareSplice` succeeded, moving kept faces
+## without cloning and returning an undo token for rare fallbacks.
+proc finishSpliceOwned*(
+    lp: LocalPatch,
+    a: var PolyMesh,
+    prep: PreparedSplice,
+    opId: uint32,
+): (PolyMesh, seq[Fingerprint], SavedSplice) =
+  var oldSigs: seq[Fingerprint] = newSeqOfCap[Fingerprint](lp.patch.len)
+  for fi in lp.patch:
+    oldSigs.add faceGeomSignature(a, fi)
+  let origNv = a.verts.len
+  let origNf = a.faces.len
+  let origVerts = a.verts
+  var outp = prep.shell
+  var verts = move(a.verts)
+  verts.add prep.newWorldVerts
+  outp.verts = verts
+
+  let keptLen = lp.keep.len
+  var keptFaces = newSeqOfCap[Face](keptLen + prep.patchFaces.len)
+  var keptOpIds = newSeqOfCap[uint32](keptLen)
+  var removedPatch = newSeqOfCap[(int, Face)](lp.patch.len)
+  var savedAttrs: seq[SavedFaceAttr] = @[]
+  var ki = 0
+  var oldFaces = move(a.faces)
+  for fi, f0 in oldFaces:
+    var f = f0
+    if ki < keptLen and lp.keep[ki] == fi:
+      keptOpIds.add f.opId
+      if f.uvs.len > 0 or f.colors.len > 0:
+        savedAttrs.add((ki, move(f.uvs), move(f.colors)))
+      f.opId = opId
+      keptFaces.add f
+      inc ki
+    else:
+      removedPatch.add((fi, f))
+  doAssert ki == keptLen
+  keptFaces.add prep.patchFaces
+  outp.faces = keptFaces
+
+  # Record the inverse compaction map only if compaction drops any vertex.
+  let preNv = outp.verts.len
+  var used = newSeq[bool](preNv)
+  var usedCount = 0
+  for f in outp.faces:
+    for vi in f.verts:
+      if not used[vi]:
+        used[vi] = true
+        inc usedCount
+  var keptToOrigV: Option[seq[int]] = none(seq[int])
+  if usedCount < preNv:
+    var invV = newSeqOfCap[int](min(origNv, usedCount))
+    for oldVi in 0..<origNv:
+      if used[oldVi]:
+        invV.add oldVi
+    outp.compactUnusedVerts()
+    keptToOrigV = some(invV)
+
+  let materials = move(a.materials)
+  let surfaces = move(a.surfaces)
+  let shellA = move(a)
+  let saved = SavedSplice(
+    origNv: origNv,
+    origNf: origNf,
+    origVerts: origVerts,
+    keptLen: keptLen,
+    keptToOrigV: keptToOrigV,
+    removedPatch: removedPatch,
+    keptOpIds: keptOpIds,
+    savedAttrs: savedAttrs,
+    materials: materials,
+    surfaces: surfaces,
+    shellA: shellA,
+  )
+  (outp, oldSigs, saved)
