@@ -3941,3 +3941,160 @@ proc run*(self: var PreparedCsgA, b: PolyMesh, op: BoolOp, bTag: Option[string],
     m.surfaces = self.a.surfaces
     m.surfaces.add b.surfaces
   (m, bad)
+
+# ---------------------------------------------------------------------------
+# Public boolean entry points
+# ---------------------------------------------------------------------------
+
+## Largest combined-extent / thinnest-operand-dimension ratio handled by
+## normalizing to the combined extent.
+const BoolFeatureRatio* = 32.0
+## Upper bound on normalized coordinates.
+const BoolMaxNormExtent* = 1.0e6
+
+## Perform a boolean between two closed solids, normalizing to a unit-ish frame
+## and retrying grazing seams with deterministic tool perturbations.
+##
+## Partial port of the Rust `boolean_op`: the global path, normalization and
+## retries are here; the localized fast path and Provenance/certificates are
+## still pending.
+proc booleanOp*(
+    a, b: PolyMesh,
+    op: BoolOp,
+    bName: Option[string] = none(string),
+    opId: uint32 = 0'u32,
+): PolyMesh =
+  let bbA = a.aabb()
+  let aValid = bbA.isValid
+  let bbB = b.aabb()
+  if not aValid or not bbB.isValid:
+    case op
+    of boUnion: return if aValid: a else: b
+    of boDifference: return a
+    of boIntersect: return newPolyMesh()
+
+  let cmin = bbA.min.min(bbB.min)
+  let cmax = bbA.max.max(bbB.max)
+  let center = (cmin + cmax) * 0.5
+  let ext = cmax - cmin
+  let scale0 = fmax(fmax(fmax(ext.x, ext.y), ext.z), 1e-9)
+  let relEps = 1e-5 * scale0
+
+  if not bbA.overlaps(bbB, relEps):
+    case op
+    of boUnion:
+      var outp = a
+      outp.appendMesh(b)
+      return outp
+    of boDifference: return a
+    of boIntersect: return newPolyMesh()
+
+  # Tolerances are absolute in normalized space, so they must be small against
+  # the smallest operand feature, not the combined extent.
+  let feature = block:
+    let floor = scale0 * 1e-12
+    var f = scale0
+    for bb in [bbA, bbB]:
+      let s = bb.size()
+      for d in [s.x, s.y, s.z]:
+        if d > floor and d < f:
+          f = d
+    f
+  let extremeRatio = scale0 > BoolFeatureRatio * feature
+  let scale =
+    if extremeRatio: fmax(feature * BoolFeatureRatio, scale0 / BoolMaxNormExtent)
+    else: scale0
+  let needsNorm = not (scale >= 0.25 and scale <= 8.0) or center.len() > 1e3 or
+    extremeRatio
+  let invScale = 1.0 / scale
+  let nfFrame =
+    if needsNorm: NormFrame(center: center, scale: scale, invScale: invScale, active: true)
+    else: identityNormFrame()
+  var bRef = b
+  if needsNorm:
+    for v in mitems(bRef.verts):
+      v = (v - center) * invScale
+  let tagStr = if bName.isSome: some("bool:" & bName.get) else: none(string)
+  let unnormalize = proc(m0: PolyMesh): PolyMesh =
+    result = m0
+    if needsNorm:
+      for v in mitems(result.verts):
+        v = v * scale + center
+
+  let aRef = new(PolyMesh)
+  aRef[] = a
+
+  proc exactRun(arrangement: bool): (PolyMesh, int) =
+    var prep = withFaces(aRef, bRef, nfFrame, none(LocalPatch))
+    prep.arrangement = arrangement
+    var (r, bad) = prep.run(bRef, op, tagStr, opId)
+    if bad == 0 and r.faces.len > 0:
+      # Edge counts miss pinched (bow-tie) vertices; those deserve retries too.
+      bad = pinchedVertexCount(r, none(seq[bool]))
+    (r, bad)
+
+  var (res, bad0) = exactRun(true)
+  if bad0 != 0:
+    # The exact split hands what it cannot prove to the plane splitter; where the
+    # two meet badly, plane-split everything.
+    (res, bad0) = exactRun(false)
+  if bad0 == 0 and res.faces.len > 0:
+    return unnormalize(res)
+  # A clean empty result is a real answer for cut/intersect.
+  if bad0 == 0 and res.faces.len == 0 and op != boUnion:
+    return res
+
+  # Deterministic perturbation retry on grazing seams. On a touching union,
+  # prefer a nudge that merges shells; keep a detached clean result as fallback.
+  let unionLimit =
+    if op == boUnion: connectedFaceGroups(a).len + connectedFaceGroups(b).len
+    else: -1
+  var detachedFallback: Option[PolyMesh] = none(PolyMesh)
+  var best = res
+  var bestBad = bad0
+  var bp = bRef
+  for k in 0..<ToolPerturbations.len:
+    perturbTool(
+      bRef, k, bp,
+      if needsNorm: some((scale, center)) else: none((float, Vec3)))
+    var prepK = withFaces(aRef, bp, nfFrame, none(LocalPatch))
+    var (candK, badK) = prepK.run(bp, op, tagStr, opId)
+    if badK == 0 and candK.faces.len > 0:
+      badK = pinchedVertexCount(candK, none(seq[bool]))
+    if badK == 0 and candK.faces.len > 0:
+      # A cut/intersect sliver no thicker than the nudge is the nudge itself.
+      if op != boUnion:
+        var area = 0.0
+        for fi in 0..<candK.faces.len:
+          area += candK.faceArea(fi)
+        let bs = bp.aabb().size()
+        let bExt = fmax(fmax(bs.x, bs.y), bs.z)
+        let thickness = 2.0 * abs(candK.signedVolume()) / fmax(area, 1e-300)
+        if thickness < 5e-4 * bExt + 1e-4:
+          return newPolyMesh()
+      let outMesh = unnormalize(candK)
+      if unionLimit >= 0 and connectedFaceGroups(outMesh).len >= unionLimit:
+        if detachedFallback.isNone:
+          detachedFallback = some(outMesh)
+        continue
+      return outMesh
+    if badK < bestBad:
+      bestBad = badK
+      best = candK
+  if detachedFallback.isSome:
+    return detachedFallback.get
+  unnormalize(best)
+
+## Batch boolean: fold the tools sequentially.
+## Partial port: the Rust version clusters pairwise-disjoint tools for speed
+## and falls back to binary sub-batches; this fold has the same semantics.
+proc booleanBatch*(
+    a: PolyMesh,
+    tools: seq[PolyMesh],
+    op: BoolOp,
+    bName: Option[string] = none(string),
+    opId: uint32 = 0'u32,
+): PolyMesh =
+  result = a
+  for t in tools:
+    result = booleanOp(result, t, op, bName, opId)

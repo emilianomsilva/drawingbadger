@@ -1161,3 +1161,48 @@ suite "boolean end to end":
     check ui.watertight
     check ui.components == 2
     check abs(ui.volume - 2.0) < 1e-9
+
+suite "boolean public entry points":
+  test "box union, difference and intersect":
+    let a = makeBox(2.0, 2.0, 2.0, 0)
+    let b = makeBox(1.0, 1.0, 1.0, 0)
+    let ui = compute(booleanOp(a, b, boUnion))
+    check ui.watertight
+    check abs(ui.volume - 8.0) < 1e-9
+    let di = compute(booleanOp(a, b, boDifference))
+    check di.watertight
+    check abs(di.volume - 7.0) < 1e-9
+    let xi = compute(booleanOp(a, b, boIntersect))
+    check xi.watertight
+    check abs(xi.volume - 1.0) < 1e-9
+
+  test "disjoint and empty operands":
+    let a = makeBox(1.0, 1.0, 1.0, 0)
+    var b = makeBox(1.0, 1.0, 1.0, 0)
+    b.translate(vec3(10, 0, 0))
+    let ui = compute(booleanOp(a, b, boUnion))
+    check ui.components == 2
+    check abs(ui.volume - 2.0) < 1e-9
+    let empty = newPolyMesh()
+    check abs(compute(booleanOp(empty, a, boUnion)).volume - 1.0) < 1e-9
+    check booleanOp(empty, a, boDifference).faces.len == 0
+    check booleanOp(empty, a, boIntersect).faces.len == 0
+    check booleanOp(a, empty, boDifference).faces.len > 0
+
+  test "touching union":
+    let a = makeBox(1.0, 1.0, 1.0, 0)
+    var b = makeBox(1.0, 1.0, 1.0, 0)
+    b.translate(vec3(1, 0, 0))
+    let ui = compute(booleanOp(a, b, boUnion))
+    check ui.watertight
+    check abs(ui.volume - 2.0) < 1e-9
+
+  test "batch folds tools":
+    let a = makeBox(4.0, 4.0, 4.0, 0)
+    let t1 = makeBox(1.0, 1.0, 10.0, 0)
+    var t2 = makeBox(1.0, 1.0, 10.0, 0)
+    t2.translate(vec3(1, 1, 0))
+    let inv = compute(booleanBatch(a, @[t1, t2], boDifference))
+    check inv.watertight
+    # Two through-holes of 1x1x4 each (reference: 55.99985); retries allow ~1e-4 drift.
+    check abs(inv.volume - 56.0) < 1e-3
