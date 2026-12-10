@@ -6,7 +6,7 @@
 ## ray/triangle predicate, ray-parity inside tests, and the Generalized
 ## Winding Number fallback. The arrangement/split/repair stages follow.
 
-import std/[algorithm, bitops, math, options]
+import std/[algorithm, bitops, math, options, sets]
 import ./[analytic, bvh4, cdt, mesh, vecmath]
 
 const PlaneEps = 1e-7
@@ -2391,3 +2391,389 @@ proc queryAabb*(pb: PointBvh, q: Aabb, pad: float): seq[int] =
     else:
       stack.add node.left
       stack.add node.right
+
+## Every face edge `(lo shl 32) or hi`, once per face side, sorted.
+proc sortedUndirectedEdges*(mesh: PolyMesh): seq[uint64] =
+  var edges: seq[uint64] = newSeqOfCap[uint64](mesh.faces.len * 3)
+  for f in mesh.faces:
+    let n = f.verts.len
+    for i in 0..<n:
+      let u = f.verts[i]
+      let v = f.verts[(i + 1) mod n]
+      if u != v:
+        let (lo, hi) = if u < v: (uint64(u), uint64(v)) else: (uint64(v), uint64(u))
+        edges.add((lo shl 32) or hi)
+  sortEdgeKeys(edges, 32)
+  edges
+
+## Bad edges (not used exactly twice, seams excepted), their sorted vertices,
+## and a vertex mask, from `sortedUndirectedEdges`.
+proc badEdgesOfSorted*(
+    mesh: PolyMesh, fz: Frozen, edges: seq[uint64]): (seq[uint64], seq[int], seq[bool]) =
+  let fmask = fz.mask(mesh.verts)
+  var badEdges: seq[uint64] = @[]
+  var badVerts: seq[int] = @[]
+  var badMask = newSeq[bool](mesh.verts.len)
+  var i = 0
+  while i < edges.len:
+    let e = edges[i]
+    var j = i + 1
+    while j < edges.len and edges[j] == e:
+      inc j
+    if j - i != 2 and not (j - i == 1 and fz.seamEdge(fmask, mesh.verts, e)):
+      badEdges.add e
+      let u = int(e shr 32)
+      let v = int(e and 0xFFFF_FFFF'u64)
+      if not badMask[u]:
+        badMask[u] = true
+        badVerts.add u
+      if not badMask[v]:
+        badMask[v] = true
+        badVerts.add v
+    i = j
+  sort(badVerts)
+  (badEdges, badVerts, badMask)
+
+func sortedContainsInt(s: seq[int], x: int): bool =
+  var lo = 0
+  var hi = s.len - 1
+  while lo <= hi:
+    let mid = (lo + hi) div 2
+    if s[mid] == x: return true
+    if s[mid] < x: lo = mid + 1
+    else: hi = mid - 1
+  false
+
+## 3D point-BVH incremental T-junction resolver: splits boundary/unmatched
+## triangle edges passing through seam vertices, with a full-edge fallback
+## when a pinch sits on an interior edge.
+proc eliminateTJunctions*(mesh: var PolyMesh, segTol: float, fz: Frozen) =
+  let segTolSq = segTol * segTol
+  let endTolSq = pow(fmax(segTol * 0.25, 1e-6), 2.0)
+  let pad = fmax(segTol, 1e-4)
+  let maxFaces = min(mesh.faces.len * 4 + 2048, 250_000)
+  var prevBverts: seq[int] = @[]
+  var faceIsNew = newSeq[bool](mesh.faces.len)
+  for x in mitems(faceIsNew):
+    x = true
+  var candVerts: seq[int] = newSeqOfCap[int](32)
+  var badEdgesOnly = true
+
+  for pass in 0..<8:
+    if mesh.faces.len >= maxFaces:
+      return
+    let allUndir = sortedUndirectedEdges(mesh)
+    let (badEdges, bverts, badMask) = badEdgesOfSorted(mesh, fz, allUndir)
+    if bverts.len == 0:
+      return
+    # Saturated undirected edges (`count >= 2`) as per-vertex CSR adjacency.
+    let nV = mesh.verts.len
+    var satStart = newSeq[uint32](nV + 1)
+    var satHi: seq[uint32] = newSeqOfCap[uint32](allUndir.len div 2)
+    block:
+      var idx = 0
+      while idx < allUndir.len:
+        let ek = allUndir[idx]
+        var stop = idx + 1
+        while stop < allUndir.len and allUndir[stop] == ek:
+          inc stop
+        if stop - idx >= 2:
+          let lo = int(ek shr 32)
+          if lo < nV:
+            inc satStart[lo + 1]
+            satHi.add(uint32(ek))
+        idx = stop
+      for k in 0..<nV:
+        satStart[k + 1] += satStart[k]
+    let isSat = proc(u, v: int): bool =
+      let (lo, hi) = if u < v: (u, v) else: (v, u)
+      if lo >= nV:
+        return false
+      for k in int(satStart[lo])..<int(satStart[lo + 1]):
+        if satHi[k] == uint32(hi):
+          return true
+      false
+    var passNewDir: HashSet[uint64] = initHashSet[uint64]()
+    var bvhAll: Option[PointBvh] = none(PointBvh)
+    if bverts.len > 16:
+      bvhAll = some(PointBvh.build(mesh.verts, bverts))
+    var bvhNew: Option[PointBvh] = none(PointBvh)
+    if pass > 0 and not badEdgesOnly:
+      var newBv: seq[int] = @[]
+      for vi in bverts:
+        if not sortedContainsInt(prevBverts, vi):
+          newBv.add vi
+      if newBv.len > 0:
+        bvhNew = some(PointBvh.build(mesh.verts, newBv))
+
+    var newFaces: seq[Face] = newSeqOfCap[Face](mesh.faces.len + 64)
+    var nextIsNew: seq[bool] = newSeqOfCap[bool](mesh.faces.len + 64)
+    var didSplit = false
+    type DeferredSplit = tuple[ei: int, hitIds: seq[int], isBad: bool]
+    var deferredSplits: seq[Option[DeferredSplit]]
+    if not badEdgesOnly:
+      deferredSplits = newSeq[Option[DeferredSplit]](mesh.faces.len)
+
+    let nfCur = mesh.faces.len
+    var curFaces = if badEdgesOnly: move(mesh.faces) else: mesh.faces
+
+    for fiOld in 0..<nfCur:
+      let fRef = curFaces[fiOld]
+      let isNew = if fiOld < faceIsNew.len: faceIsNew[fiOld] else: true
+      if fRef.verts.len != 3 or (badEdgesOnly and newFaces.len >= maxFaces):
+        if badEdgesOnly:
+          newFaces.add fRef
+          nextIsNew.add false
+        continue
+      let tri = [fRef.verts[0], fRef.verts[1], fRef.verts[2]]
+      var edgeBadFlags = [true, true, true]
+      var badEdgeCnt = 3
+      if badEdgesOnly:
+        # O(1) reject: most faces have no boundary vertex.
+        if not badMask[tri[0]] and not badMask[tri[1]] and not badMask[tri[2]]:
+          newFaces.add fRef
+          nextIsNew.add false
+          continue
+        badEdgeCnt = 0
+        for ei in 0..<3:
+          let u = tri[ei]
+          let v = tri[(ei + 1) mod 3]
+          var isBad = false
+          if badMask[u] and badMask[v]:
+            let (lo, hi) = if u < v: (uint64(u), uint64(v)) else: (uint64(v), uint64(u))
+            isBad = sortedContainsU64(badEdges, (lo shl 32) or hi)
+          edgeBadFlags[ei] = isBad
+          if isBad:
+            inc badEdgeCnt
+        if badEdgeCnt == 0:
+          newFaces.add fRef
+          nextIsNew.add false
+          continue
+      if not badEdgesOnly and not isNew and bvhNew.isNone:
+        continue
+      let p0 = mesh.verts[tri[0]]
+      let p1 = mesh.verts[tri[1]]
+      let p2 = mesh.verts[tri[2]]
+      # Tight edge AABB when only one edge is bad.
+      var queryBb: Aabb
+      if badEdgeCnt == 1:
+        let ei = if edgeBadFlags[0]: 0 elif edgeBadFlags[1]: 1 else: 2
+        let a = mesh.verts[tri[ei]]
+        let b = mesh.verts[tri[(ei + 1) mod 3]]
+        queryBb = Aabb(min: a.min(b), max: a.max(b))
+      else:
+        queryBb = Aabb(min: p0.min(p1).min(p2), max: p0.max(p1).max(p2))
+      var vertsSlice: seq[int]
+      if not badEdgesOnly and not isNew:
+        vertsSlice = bvhNew.get.queryAabb(queryBb, pad)
+      elif bvhAll.isSome:
+        vertsSlice = bvhAll.get.queryAabb(queryBb, pad)
+      else:
+        vertsSlice = bverts
+      if vertsSlice.len == 0:
+        if badEdgesOnly:
+          newFaces.add fRef
+          nextIsNew.add false
+        continue
+
+      let nOrig = (p1 - p0).cross(p2 - p0)
+      let origArea2Sq = nOrig.lenSq()
+      if origArea2Sq < 1e-24:
+        if badEdgesOnly:
+          newFaces.add fRef
+          nextIsNew.add false
+        continue
+      let minDot = 1e-10 * origArea2Sq
+
+      type EdgeSplitProposal = tuple[ei: int, hits: seq[(float, int)]]
+      var bestEdge: Option[EdgeSplitProposal] = none(EdgeSplitProposal)
+      for ei in 0..<3:
+        if not edgeBadFlags[ei]:
+          continue
+        let a = mesh.verts[tri[ei]]
+        let b = mesh.verts[tri[(ei + 1) mod 3]]
+        let cPt = mesh.verts[tri[(ei + 2) mod 3]]
+        let ab = b - a
+        let abLenSq = ab.lenSq()
+        if abLenSq < endTolSq * 4.0:
+          continue
+        let eMin = a.min(b) - splat(pad)
+        let eMax = a.max(b) + splat(pad)
+        let tEps = fmin(1e-5, 1e-5 / sqrt(abLenSq))
+        var hits: seq[(float, int)] = @[]
+        let aId = tri[ei]
+        let bId = tri[(ei + 1) mod 3]
+        let cId = tri[(ei + 2) mod 3]
+        for bv in vertsSlice:
+          if bv == tri[0] or bv == tri[1] or bv == tri[2]:
+            continue
+          let q = mesh.verts[bv]
+          if q.x < eMin.x or q.x > eMax.x or q.y < eMin.y or q.y > eMax.y or
+              q.z < eMin.z or q.z > eMax.z:
+            continue
+          # Reject vertices already within snap distance of the endpoints.
+          if (q - a).lenSq() <= endTolSq or (q - b).lenSq() <= endTolSq:
+            continue
+          # Never split if the interior diagonal (bv, c) is already saturated.
+          if isSat(bv, cId):
+            continue
+          let t = (q - a).dot(ab) / abLenSq
+          if t > tEps and t < 1.0 - tEps:
+            let proj = a + ab * t
+            if (q - proj).lenSq() < segTolSq:
+              hits.add((t, bv))
+        if hits.len > 0:
+          hits.sort(proc(x, y: (float, int)): int =
+            result = totalCmp(x[0], y[0])
+            if result == 0:
+              result = cmp(x[1], y[1])
+          )
+          # Deduplicate hits too close together along the edge.
+          var filtered: seq[(float, int)] = @[]
+          for (t, bv) in hits:
+            if filtered.len == 0 or
+                (mesh.verts[bv] - mesh.verts[filtered[^1][1]]).lenSq() > endTolSq:
+              filtered.add((t, bv))
+          # Strip leading/trailing hits colliding with a saturated edge.
+          while filtered.len > 0:
+            let firstBv = filtered[0][1]
+            let dk = (uint64(aId) shl 32) or uint64(firstBv)
+            if isSat(aId, firstBv) or passNewDir.contains(dk):
+              filtered.delete(0)
+            else:
+              break
+          while filtered.len > 0:
+            let lastBv = filtered[^1][1]
+            let dk = (uint64(lastBv) shl 32) or uint64(bId)
+            if isSat(lastBv, bId) or passNewDir.contains(dk):
+              discard filtered.pop()
+            else:
+              break
+          # Topology + orientation guard.
+          if filtered.len > 0:
+            var validOrient = true
+            var prevId = aId
+            var prevPt = a
+            for (_, bv) in filtered:
+              let dk = (uint64(prevId) shl 32) or uint64(bv)
+              if isSat(prevId, bv) or passNewDir.contains(dk):
+                validOrient = false
+                break
+              let curPt = mesh.verts[bv]
+              if (curPt - prevPt).cross(cPt - prevPt).dot(nOrig) <= minDot:
+                validOrient = false
+                break
+              prevId = bv
+              prevPt = curPt
+            let lastDk = (uint64(prevId) shl 32) or uint64(bId)
+            if validOrient and
+                (isSat(prevId, bId) or passNewDir.contains(lastDk) or
+                  (b - prevPt).cross(cPt - prevPt).dot(nOrig) <= minDot):
+              validOrient = false
+            if validOrient:
+              bestEdge = some((ei: ei, hits: filtered))
+              break
+
+      if badEdgesOnly:
+        let f = fRef
+        if bestEdge.isSome:
+          didSplit = true
+          let (ei, hitList) = bestEdge.get
+          let a = tri[ei]
+          let b = tri[(ei + 1) mod 3]
+          let c = tri[(ei + 2) mod 3]
+          var prev = a
+          for (_, bv) in hitList:
+            passNewDir.incl((uint64(prev) shl 32) or uint64(bv))
+            var nf = f
+            nf.verts = @[prev, bv, c]
+            newFaces.add nf
+            nextIsNew.add true
+            prev = bv
+          passNewDir.incl((uint64(prev) shl 32) or uint64(b))
+          var lastF = f
+          lastF.verts = @[prev, b, c]
+          newFaces.add lastF
+          nextIsNew.add true
+        else:
+          newFaces.add f
+          nextIsNew.add false
+      elif bestEdge.isSome:
+        let (ei, hitList) = bestEdge.get
+        let u = tri[ei]
+        let v = tri[(ei + 1) mod 3]
+        var isBad = false
+        if badMask[u] and badMask[v]:
+          let (lo, hi) = if u < v: (uint64(u), uint64(v)) else: (uint64(v), uint64(u))
+          isBad = sortedContainsU64(badEdges, (lo shl 32) or hi)
+        var hitIds: seq[int] = @[]
+        for (_, bv) in hitList:
+          hitIds.add bv
+        deferredSplits[fiOld] = some((ei: ei, hitIds: hitIds, isBad: isBad))
+
+    if not badEdgesOnly:
+      # Pair-match proposed splits on interior edges: commit only if both
+      # incident faces propose the exact same vertex list.
+      var interiorProps: seq[(uint64, int, seq[int])] = @[]
+      for fi, prop in deferredSplits:
+        if prop.isSome and not prop.get.isBad:
+          let fv = mesh.faces[fi].verts
+          let u = fv[prop.get.ei]
+          let v = fv[(prop.get.ei + 1) mod 3]
+          if u < v:
+            interiorProps.add(((uint64(u) shl 32) or uint64(v), fi, prop.get.hitIds))
+          else:
+            var rev = prop.get.hitIds
+            reverse(rev)
+            interiorProps.add(((uint64(v) shl 32) or uint64(u), fi, rev))
+      sort(interiorProps, proc(x, y: (uint64, int, seq[int])): int =
+        result = cmp(x[0], y[0])
+        if result == 0:
+          result = cmp(x[1], y[1])
+      )
+      var k = 0
+      while k < interiorProps.len:
+        let ek = interiorProps[k][0]
+        var m = k + 1
+        while m < interiorProps.len and interiorProps[m][0] == ek:
+          inc m
+        let matchedPair = (m - k) == 2 and interiorProps[k][2] == interiorProps[k + 1][2]
+        if not matchedPair:
+          for item in interiorProps[k..<m]:
+            deferredSplits[item[1]] = none(DeferredSplit)
+        k = m
+
+      for fiOld, f in curFaces:
+        if newFaces.len < maxFaces and deferredSplits[fiOld].isSome:
+          let (ei, hitIds, _) = deferredSplits[fiOld].get
+          didSplit = true
+          let tri = [f.verts[0], f.verts[1], f.verts[2]]
+          let a = tri[ei]
+          let b = tri[(ei + 1) mod 3]
+          let c = tri[(ei + 2) mod 3]
+          var prev = a
+          for bv in hitIds:
+            var nf = f
+            nf.verts = @[prev, bv, c]
+            newFaces.add nf
+            nextIsNew.add true
+            prev = bv
+          var lastF = f
+          lastF.verts = @[prev, b, c]
+          newFaces.add lastF
+          nextIsNew.add true
+          continue
+        newFaces.add f
+        nextIsNew.add false
+
+    mesh.faces = newFaces
+    faceIsNew = nextIsNew
+    prevBverts = bverts
+    if not didSplit:
+      if badEdgesOnly:
+        # Rare fallback: check interior edges in case a seam vertex sits on a count==2 edge.
+        badEdgesOnly = false
+        for x in mitems(faceIsNew):
+          x = true
+        continue
+      break

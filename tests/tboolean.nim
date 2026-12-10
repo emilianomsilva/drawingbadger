@@ -777,3 +777,45 @@ suite "boolean edge accounting and point bvh":
       check e in hits
     let empty = PointBvh.build(@[], @[])
     check empty.queryAabb(q, 0.0).len == 0
+
+proc tJunctionMesh(tipX, tipY: float): PolyMesh =
+  result = newPolyMesh()
+  discard result.addVert(vec3(0, 0, 0)) # 0
+  discard result.addVert(vec3(2, 0, 0)) # 1
+  discard result.addVert(vec3(0, 2, 0)) # 2
+  discard result.addVert(vec3(tipX, tipY, 0)) # 3
+  discard result.addVert(vec3(1, 1, 0)) # 4
+  discard result.addFace(@[0, 1, 2], 0, none(string))
+  discard result.addFace(@[3, 1, 4], 0, none(string))
+
+suite "boolean T-junction elimination":
+  test "splits a boundary edge through a vertex":
+    var m = tJunctionMesh(1.0, 0.0)
+    eliminateTJunctions(m, 1e-5, noFrozen())
+    check m.faces.len >= 3
+    for f in m.faces:
+      let n = f.verts.len
+      for i in 0..<n:
+        let u = f.verts[i]
+        let v = f.verts[(i + 1) mod n]
+        check not ((u == 0 and v == 1) or (u == 1 and v == 0))
+    var tipFaces = 0
+    for f in m.faces:
+      if 3 in f.verts:
+        inc tipFaces
+    check tipFaces >= 2
+
+  test "closed mesh is unchanged":
+    var cube = makeBox(1.0, 1.0, 1.0, 0)
+    let before = cube.faces.len
+    eliminateTJunctions(cube, 1e-5, noFrozen())
+    check cube.faces.len == before
+
+  test "does not split when the vertex is off the segment":
+    var m = tJunctionMesh(1.0, 0.1)
+    eliminateTJunctions(m, 1e-5, noFrozen())
+    var tipFaces = 0
+    for f in m.faces:
+      if 3 in f.verts:
+        inc tipFaces
+    check tipFaces == 1
