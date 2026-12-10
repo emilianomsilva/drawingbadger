@@ -2139,3 +2139,73 @@ proc finishSpliceOwned*(
     shellA: shellA,
   )
   (outp, oldSigs, saved)
+
+# ---------------------------------------------------------------------------
+# Per-side CSG driver
+# ---------------------------------------------------------------------------
+
+## Split, classify and emit one operand's triangles against the other solid.
+proc processCsgSide*(
+    srcTris: seq[Tri],
+    srcMeta: seq[TriMeta],
+    otherTris: seq[Tri],
+    otherBvh: var TriBvh,
+    op: BoolOp,
+    isA: bool,
+    splitLen: float,
+    fz: Frozen,
+    arrangement: bool,
+): seq[OutTri] =
+  result = newSeqOfCap[OutTri](srcTris.len)
+  var cands: seq[uint32] = newSeqOfCap[uint32](32)
+  var scratchA: seq[(PolyVerts, Aabb)] = newSeqOfCap[(PolyVerts, Aabb)](16)
+  var scratchB: seq[(PolyVerts, Aabb)] = newSeqOfCap[(PolyVerts, Aabb)](16)
+  var cuts: seq[CutPlane] = newSeqOfCap[CutPlane](16)
+  var coplanarCands: seq[uint32] = newSeqOfCap[uint32](8)
+  var segs: seq[(Vec3, Vec3)] = newSeqOfCap[(Vec3, Vec3)](32)
+  var steiner: seq[Vec3] = @[]
+  var cdtScratch = CdtScratch.withCapacity(64, 128)
+  let rootBb = otherBvh.rootAabb
+
+  for ti, t in srcTris:
+    # Root-AABB rejection: guaranteed strictly outside the opposing solid.
+    if not t.aabb.overlaps(rootBb, 1e-5):
+      let flip = keepDecision(op, isA, locOutside)
+      if flip.isSome:
+        pushOutTri(srcMeta[ti], t.v, flip.get, result)
+      continue
+    let tm = srcMeta[ti]
+    longEdgePoints(t, splitLen, rootBb, fz, steiner)
+    otherBvh.queryAabb(t.aabb, 1e-5, cands)
+    if cands.len == 0:
+      let loc =
+        if otherBvh.pointInside(otherTris, t.centroid()): locInside
+        else: locOutside
+      let flip = keepDecision(op, isA, loc)
+      if flip.isSome:
+        emitWholeTri(t, tm, steiner, flip.get, result, cdtScratch)
+      continue
+    if arrangement and splitTriArrangement(
+        t, tm, cands, otherTris, otherBvh, op, isA, steiner, result,
+        segs, coplanarCands, cdtScratch):
+      continue
+    discard subdivideTriLocal(t, cands, otherTris, scratchA, scratchB, cuts, coplanarCands)
+    if scratchA.len == 0:
+      # No cutting plane intersected t: classify its centroid directly.
+      let loc = classifyPointVsMesh(
+        t.centroid(), t.normal, otherTris, otherBvh, coplanarCands)
+      let flip = keepDecision(op, isA, loc)
+      if flip.isSome:
+        pushOutTri(tm, t.v, flip.get, result)
+      continue
+    for item in scratchA:
+      let poly = item[0]
+      var c = Vec3Zero
+      for v in poly:
+        c = c + v
+      c = c / float(poly.len)
+      let loc = classifyPointVsMesh(c, t.normal, otherTris, otherBvh, coplanarCands)
+      let flip = keepDecision(op, isA, loc)
+      if flip.isSome:
+        emitPolyTris(
+          poly, t.normal, flip.get, tm.tagIdx, tm.lineage, tm.matId, tm.surface, result)

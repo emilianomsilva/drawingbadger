@@ -625,3 +625,54 @@ suite "boolean owned splice":
     check restored.verts == orig.verts
     check restored.faces.len == 6
     check restored.faces[1].verts == orig.faces[1].verts
+
+suite "boolean per-side driver":
+  test "empty other keeps by operation table":
+    let ta = fromVerts(vec3(0, 0, 0), vec3(1, 0, 0), vec3(0, 1, 0)).get
+    let meta = TriMeta(tagIdx: 3, matId: 1, surface: none(SurfaceRef), lineage: 42)
+    var emptyBvh = build(@[])
+    let unionA = processCsgSide(@[ta], @[meta], @[], emptyBvh, boUnion, true, Inf,
+      noFrozen(), true)
+    check unionA.len == 1
+    check unionA[0].tagIdx == 3'u32
+    check unionA[0].lineage == 42'u64
+    let interA = processCsgSide(@[ta], @[meta], @[], emptyBvh, boIntersect, true, Inf,
+      noFrozen(), true)
+    check interA.len == 0
+    let diffB = processCsgSide(@[ta], @[meta], @[], emptyBvh, boDifference, false, Inf,
+      noFrozen(), true)
+    check diffB.len == 0
+
+  test "inside and outside classification against a solid":
+    let otherTris = trisOf(tetraMesh())
+    var bvh = build(otherTris)
+    let insideTri = fromVerts(
+      vec3(0.2, 0.2, 0.2), vec3(0.3, 0.2, 0.2), vec3(0.2, 0.3, 0.2)).get
+    let outsideTri = fromVerts(
+      vec3(5, 5, 5), vec3(6, 5, 5), vec3(5, 6, 5)).get
+    let meta = TriMeta(tagIdx: 0, matId: 0, surface: none(SurfaceRef), lineage: 1)
+
+    check processCsgSide(@[insideTri], @[meta], otherTris, bvh, boUnion, true, Inf,
+      noFrozen(), true).len == 0
+    check processCsgSide(@[insideTri], @[meta], otherTris, bvh, boDifference, true, Inf,
+      noFrozen(), true).len == 0
+    check processCsgSide(@[insideTri], @[meta], otherTris, bvh, boIntersect, true, Inf,
+      noFrozen(), true).len == 1
+    check processCsgSide(@[outsideTri], @[meta], otherTris, bvh, boUnion, true, Inf,
+      noFrozen(), true).len == 1
+    check processCsgSide(@[outsideTri], @[meta], otherTris, bvh, boIntersect, true, Inf,
+      noFrozen(), true).len == 0
+
+  test "crossing triangle is split into finite pieces":
+    let otherTris = trisOf(tetraMesh())
+    var bvh = build(otherTris)
+    # Large z=0.2 triangle crossing the tetrahedron.
+    let crossing = fromVerts(
+      vec3(-1, -1, 0.2), vec3(2, -1, 0.2), vec3(-1, 2, 0.2)).get
+    let meta = TriMeta(tagIdx: 0, matId: 0, surface: none(SurfaceRef), lineage: 1)
+    let outp = processCsgSide(@[crossing], @[meta], otherTris, bvh, boUnion, true, 0.5,
+      noFrozen(), true)
+    check outp.len > 0
+    for t in outp:
+      for v in t.v:
+        check v.isFinite
