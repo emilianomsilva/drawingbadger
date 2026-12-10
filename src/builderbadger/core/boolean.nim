@@ -3689,3 +3689,65 @@ proc simplifyCoplanarMesh*(mesh: var PolyMesh, fz: Frozen): bool =
     true
   else:
     false
+
+## Merge near-coincident seam vertices at progressively looser tolerances and
+## re-run the cleanup passes until the mesh is manifold.
+proc repairSeamMicroEdges*(mesh: var PolyMesh, fz: Frozen) =
+  for snapTol in [5e-6, 2e-5, 8e-5, 2e-4]:
+    let allUndir = sortedUndirectedEdges(mesh)
+    var blist = badEdgesOfSorted(mesh, fz, allUndir)[1]
+    let fmask = fz.mask(mesh.verts)
+    if blist.len == 0:
+      return
+    # Sort by X (total order, index tie-break) for an O(B log B) sweep.
+    var order: seq[(float, int)] = newSeqOfCap[(float, int)](blist.len)
+    for v in blist:
+      order.add((mesh.verts[v].x, v))
+    order.sort(proc(a, b: (float, int)): int =
+      result = totalCmp(a[0], b[0])
+      if result == 0:
+        result = cmp(a[1], b[1])
+    )
+    blist.setLen(0)
+    for item in order:
+      blist.add item[1]
+
+    var remap = newSeq[int](mesh.verts.len)
+    for i in 0..<remap.len:
+      remap[i] = i
+    let tolSq = snapTol * snapTol
+    var mergedAny = false
+    for i in 0..<blist.len:
+      let vi = blist[i]
+      if remap[vi] != vi:
+        continue
+      let pi = mesh.verts[vi]
+      let maxX = pi.x + snapTol
+      for j in i + 1..<blist.len:
+        let vj = blist[j]
+        if mesh.verts[vj].x > maxX:
+          break
+        if remap[vj] != vj or isFrozen(fmask, vj):
+          continue
+        if (mesh.verts[vj] - pi).lenSq() <= tolSq:
+          remap[vj] = vi
+          mergedAny = true
+
+    if mergedAny:
+      for f in mitems(mesh.faces):
+        for vi in mitems(f.verts):
+          vi = remap[vi]
+      var kept: seq[Face] = @[]
+      for f in mesh.faces:
+        if f.verts.len == 3 and f.verts[0] != f.verts[1] and
+            f.verts[1] != f.verts[2] and f.verts[2] != f.verts[0]:
+          kept.add f
+      mesh.faces = kept
+      mesh.cancelOpposingAndDupTris()
+      var undo: FaceVertsUndo = @[]
+      discard unfoldCoplanarSlivers(mesh, undo)
+      eliminateTJunctions(mesh, clamp(snapTol, 1e-5, 2e-5), fz)
+      mesh.cancelOpposingAndDupTris()
+    elif snapTol > 1e-5 and snapTol <= 2e-5:
+      eliminateTJunctions(mesh, snapTol, fz)
+      mesh.cancelOpposingAndDupTris()

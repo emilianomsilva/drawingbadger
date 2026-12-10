@@ -1021,3 +1021,43 @@ suite "boolean coplanar simplification":
     let before = m.faces.len
     check not simplifyCoplanarMesh(m, Frozen(keys: keys, edges: @[]))
     check m.faces.len == before
+
+proc crackedPair(): PolyMesh =
+  result = newPolyMesh()
+  discard result.addVert(vec3(0, 0, 0)) # 0
+  discard result.addVert(vec3(1, 0, 0)) # 1
+  discard result.addVert(vec3(0, 1, 0)) # 2
+  discard result.addVert(vec3(1 + 1e-6, 0, 0)) # 3
+  discard result.addVert(vec3(1e-6, 0, 0)) # 4
+  discard result.addVert(vec3(0, -1, 0)) # 5
+  discard result.addFace(@[0, 1, 2], 0, none(string))
+  discard result.addFace(@[3, 4, 5], 0, none(string))
+
+suite "boolean seam micro-edge repair":
+  test "closed mesh is unchanged":
+    var cube = makeBox(1.0, 1.0, 1.0, 0)
+    let before = cube.faces
+    repairSeamMicroEdges(cube, noFrozen())
+    check cube.faces == before
+
+  test "merges near-coincident boundary vertices":
+    var m = crackedPair()
+    repairSeamMicroEdges(m, noFrozen())
+    for f in m.faces:
+      check 3 notin f.verts
+      check 4 notin f.verts
+
+  test "frozen vertices are not merged":
+    var m = crackedPair()
+    var keys: seq[array[3, uint64]] = @[]
+    for v in m.verts:
+      keys.add frozenKey(v)
+    keys.sort(cmpKey3)
+    repairSeamMicroEdges(m, Frozen(keys: keys, edges: @[]))
+    var seen3 = false
+    var seen4 = false
+    for f in m.faces:
+      if 3 in f.verts: seen3 = true
+      if 4 in f.verts: seen4 = true
+    check seen3
+    check seen4
