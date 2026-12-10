@@ -676,3 +676,55 @@ suite "boolean per-side driver":
     for t in outp:
       for v in t.v:
         check v.isFinite
+
+proc triMesh(faces: seq[seq[int]], tags: seq[string] = @[]): PolyMesh =
+  result = newPolyMesh()
+  for i in 0..<4:
+    discard result.addVert(vec3(float(i), 0, 0))
+  for i, f in faces:
+    let tag = if i < tags.len: some(tags[i]) else: none(string)
+    discard result.addFace(f, 0, tag)
+
+suite "boolean assembly cleanup":
+  test "canonical triangle":
+    check canonicalTri(0, 1, 2) == ([0, 1, 2], 1)
+    check canonicalTri(1, 2, 0) == ([0, 1, 2], 1)
+    check canonicalTri(2, 0, 1) == ([0, 1, 2], 1)
+    check canonicalTri(0, 2, 1) == ([0, 1, 2], -1)
+
+  test "opposing triangles cancel":
+    var m = triMesh(@[@[0, 1, 2], @[0, 2, 1]])
+    m.cancelOpposingAndDupTris()
+    check m.faces.len == 0
+
+  test "duplicate triangles collapse to one":
+    var m = triMesh(@[@[0, 1, 2], @[0, 1, 2]])
+    m.cancelOpposingAndDupTris()
+    check m.faces.len == 1
+    check m.faces[0].verts == @[0, 1, 2]
+
+  test "majority orientation wins":
+    var m = triMesh(@[@[0, 1, 2], @[0, 1, 2], @[0, 2, 1]])
+    m.cancelOpposingAndDupTris()
+    check m.faces.len == 1
+    check m.faces[0].verts == @[0, 1, 2]
+    var m2 = triMesh(@[@[0, 1, 2], @[0, 2, 1], @[0, 2, 1]])
+    m2.cancelOpposingAndDupTris()
+    check m2.faces.len == 1
+    check m2.faces[0].verts == @[0, 2, 1]
+
+  test "representative metadata survives":
+    var m = triMesh(@[@[0, 1, 2], @[0, 2, 1]], @["keep", "drop"])
+    m.cancelOpposingAndDupTris()
+    check m.faces.len == 0
+    var m2 = triMesh(@[@[0, 1, 2], @[0, 1, 2]], @["first", "second"])
+    m2.cancelOpposingAndDupTris()
+    check m2.faces.len == 1
+    check m2.faces[0].tags == @["first"]
+
+  test "non-triangles and degenerates":
+    # The pass runs on an all-triangle mesh: quads and degenerate triangles are dropped.
+    var m = triMesh(@[@[0, 1, 2], @[0, 1, 2, 3], @[0, 0, 1]])
+    m.cancelOpposingAndDupTris()
+    check m.faces.len == 1
+    check m.faces[0].verts == @[0, 1, 2]

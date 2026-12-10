@@ -2209,3 +2209,70 @@ proc processCsgSide*(
       if flip.isSome:
         emitPolyTris(
           poly, t.normal, flip.get, tm.tagIdx, tm.lineage, tm.matId, tm.surface, result)
+
+# ---------------------------------------------------------------------------
+# Assembly cleanup
+# ---------------------------------------------------------------------------
+
+## Canonical rotation/orientation of a triangle: (sorted vertex triple, sign).
+func canonicalTri*(a, b, c: int): (array[3, int], int) =
+  let rot =
+    if a <= b and a <= c: [a, b, c]
+    elif b <= a and b <= c: [b, c, a]
+    else: [c, a, b]
+  if rot[1] < rot[2]:
+    (rot, 1)
+  else:
+    ([rot[0], rot[2], rot[1]], -1)
+
+func cmpTriKey(a, b: array[3, uint32]): int =
+  for i in 0..<3:
+    if a[i] < b[i]: return -1
+    if a[i] > b[i]: return 1
+  0
+
+## Sort-based deterministic opposing/duplicate triangle cancellation.
+## Groups triangles by canonical vertex triple, keeps the representative with
+## the net orientation, and preserves its metadata.
+proc cancelOpposingAndDupTris*(mesh: var PolyMesh) =
+  var oldFaces: seq[Option[Face]] = newSeqOfCap[Option[Face]](mesh.faces.len)
+  for f in mesh.faces:
+    oldFaces.add some(f)
+  mesh.faces.setLen(0)
+  var entries: seq[(array[3, uint32], uint32)] =
+    newSeqOfCap[(array[3, uint32], uint32)](oldFaces.len)
+  for idx, optF in oldFaces:
+    if optF.isNone:
+      continue
+    let f = optF.get
+    if f.verts.len != 3:
+      continue
+    let (a, b, c) = (f.verts[0], f.verts[1], f.verts[2])
+    if a == b or b == c or c == a:
+      continue
+    let (key, sign) = canonicalTri(a, b, c)
+    let idxSign = (uint32(idx) shl 1) or (if sign > 0: 1'u32 else: 0'u32)
+    entries.add(([uint32(key[0]), uint32(key[1]), uint32(key[2])], idxSign))
+  entries.sort(proc(x, y: (array[3, uint32], uint32)): int =
+    result = cmpTriKey(x[0], y[0])
+    if result == 0:
+      result = cmp(x[1] shr 1, y[1] shr 1)
+  )
+
+  var i = 0
+  while i < entries.len:
+    let key = entries[i][0]
+    let repIdx = int(entries[i][1] shr 1)
+    var cnt: int = if (entries[i][1] and 1) != 0: 1 else: -1
+    var j = i + 1
+    while j < entries.len and entries[j][0] == key:
+      cnt += (if (entries[j][1] and 1) != 0: 1 else: -1)
+      inc j
+    if cnt != 0:
+      if oldFaces[repIdx].isSome:
+        var f = oldFaces[repIdx].get
+        oldFaces[repIdx] = none(Face)
+        let (a, b, cc) = (int(key[0]), int(key[1]), int(key[2]))
+        f.verts = if cnt > 0: @[a, b, cc] else: @[a, cc, b]
+        mesh.faces.add f
+    i = j
