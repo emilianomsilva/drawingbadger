@@ -1,0 +1,13 @@
+version       = "0.1.0"
+author        = "Emiliano"
+description   = "Nim port of the Sculta headless 3D polyhedral modeling engine"
+license       = "GPL-3.0-or-later"
+srcDir        = "src"
+
+requires "nim >= 2.4.0"
+
+task test, "Run the test suite":
+  exec "nim c -r --path:src --outdir:build tests/all_tests.nim"
+
+task parity, "Run the differential parity harness against the Rust reference":
+  exec "nim c -r --outdir:build tools/parity.nim"

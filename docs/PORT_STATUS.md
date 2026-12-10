@@ -1,0 +1,49 @@
+# Port status
+
+Module-by-module map from `references/sculta-main/` to `src/`. Status values:
+**done** (ported with tests), **partial** (subset ported), **pending**.
+
+## sculta-core
+
+| Rust | Nim | Status |
+|---|---|---|
+| `math.rs` | `core/vecmath.nim` | done |
+| `units.rs` | `core/units.nim` | done |
+| `analytic.rs` | `core/analytic.nim` | partial: types, constructors, translate/rotate/scale |
+| `mesh.rs` | `core/mesh.nim` | done: types, queries, normals, triangulation, transforms, weld |
+| `mesh/weld_tests.rs` | `tests/tweld.nim` | done: 18 differential tests |
+| `invariants.rs` | `core/invariants.nim` | done: invariant pass + lint types |
+| `spatial.rs` | `core/spatial.nim` | partial: `ContactKind`, `PartContact` |
+| `selector.rs` | — | pending |
+| `primitives.rs` | — | pending |
+| `boolean.rs` | — | pending |
+| `bvh4.rs`, `cdt.rs`, `simd.rs` | — | pending |
+| `scene.rs` | — | pending |
+| `export.rs`, `export_opts.rs` | — | pending |
+| `import.rs` | — | pending |
+| `render.rs` | — | pending |
+| `uv.rs`, `uv_policy.rs`, `deform.rs`, `remesh.rs`, `curves.rs` | — | pending |
+| `features.rs`, `instancing.rs`, `step_brep.rs`, `fs_roots.rs` | — | pending |
+
+## sculta-lang
+
+| Rust | Nim | Status |
+|---|---|---|
+| `pipeline.rs`, `compact.rs`, `lib.rs` | `lang/` | pending |
+
+## Surfaces and addons
+
+| Rust | Nim | Status |
+|---|---|---|
+| `sculta-cli` | `builderbadger/cli.nim` | pending |
+| `sculta-mcp` | `builderbadger/mcp.nim` | pending |
+| `sculta-server` | — | pending |
+| `sculta-wasm` | — | deferred (not needed for CAD/CLI/MCP goals) |
+| `sculta-print` | — | pending |
+| `sculta-cad` | — | pending |
+
+## Verification
+
+- `nimble test`: 40 tests (vecmath, units, weld differential, invariants).
+- `tools/parity.nim`: 31 corpus scripts, self-parity against the Rust binary
+  passes. Wire the Nim CLI in as `--candidate` as it comes online.

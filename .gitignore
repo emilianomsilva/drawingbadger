@@ -1,0 +1,7 @@
+build/
+nimcache/
+*.exe
+
+# Vendored Rust oracle (contains prebuilt wasm and a SQLite knowledge base).
+# Kept local: place Sculta at references/sculta-main to run the parity harness.
+references/
