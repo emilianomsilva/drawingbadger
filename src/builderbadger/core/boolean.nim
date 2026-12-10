@@ -2276,3 +2276,118 @@ proc cancelOpposingAndDupTris*(mesh: var PolyMesh) =
         f.verts = if cnt > 0: @[a, b, cc] else: @[a, cc, b]
         mesh.faces.add f
     i = j
+
+# ---------------------------------------------------------------------------
+# Boundary edge accounting and point BVH
+# ---------------------------------------------------------------------------
+
+## Count edges not used exactly twice in opposite directions (seams excepted).
+proc countBadOrUnorientedEdges*(mesh: PolyMesh, fz: Frozen): int =
+  if mesh.faces.len == 0:
+    return 1
+  let fmask = fz.mask(mesh.verts)
+  # Pack (lo: 31 bits, hi: 32 bits, dir: 1 bit) into one u64.
+  var halfEdges: seq[uint64] = newSeqOfCap[uint64](mesh.faces.len * 3)
+  for f in mesh.faces:
+    let n = f.verts.len
+    for i in 0..<n:
+      let u = f.verts[i]
+      let v = f.verts[(i + 1) mod n]
+      if u == v:
+        continue
+      if u < v:
+        halfEdges.add((uint64(u) shl 33) or (uint64(v) shl 1))
+      else:
+        halfEdges.add((uint64(v) shl 33) or (uint64(u) shl 1) or 1'u64)
+  sortEdgeKeys(halfEdges, 33)
+  var i = 0
+  let m = halfEdges.len
+  while i < m:
+    let ek = halfEdges[i] shr 1
+    var j = i + 1
+    while j < m and (halfEdges[j] shr 1) == ek:
+      inc j
+    # `ek` is exactly the (lo shl 32) or hi undirected key.
+    if j - i == 1 and fz.seamEdge(fmask, mesh.verts, ek):
+      i = j
+      continue
+    if j - i != 2 or (halfEdges[i] xor halfEdges[i + 1]) != 1:
+      inc result
+    i = j
+
+type
+  PtBvhNode* = object
+    aabb*: Aabb
+    left*: uint32
+    right*: uint32
+    count*: uint32
+
+  ## Compact 3D point BVH over boundary vertex indices.
+  PointBvh* = object
+    nodes*: seq[PtBvhNode]
+    verts*: seq[int]
+
+proc buildNode(
+    positions: seq[Vec3],
+    verts: var seq[int],
+    start, stop: int,
+    nodes: var seq[PtBvhNode],
+): uint32 =
+  var aabb = emptyAabb()
+  for i in start..<stop:
+    aabb.includePoint(positions[verts[i]])
+  let nodeIdx = uint32(nodes.len)
+  let count = stop - start
+  if count <= 8:
+    nodes.add PtBvhNode(aabb: aabb, left: uint32(start), right: 0'u32, count: uint32(count))
+    return nodeIdx
+  let ext = aabb.size()
+  let axis =
+    if ext.x >= ext.y and ext.x >= ext.z: 0
+    elif ext.y >= ext.z: 1
+    else: 2
+  let mid = start + count div 2
+  # Deterministic full sort instead of select_nth_unstable: same two-way split by key.
+  sort(verts.toOpenArray(start, stop - 1), proc(a, b: int): int =
+    let pa = positions[a]
+    let pb = positions[b]
+    let (ca, cb) =
+      case axis
+      of 0: (pa.x, pb.x)
+      of 1: (pa.y, pb.y)
+      else: (pa.z, pb.z)
+    result = totalCmp(ca, cb)
+    if result == 0:
+      result = cmp(a, b)
+  )
+  nodes.add PtBvhNode(aabb: aabb, left: 0'u32, right: 0'u32, count: 0'u32)
+  let left = buildNode(positions, verts, start, mid, nodes)
+  let right = buildNode(positions, verts, mid, stop, nodes)
+  nodes[int(nodeIdx)].left = left
+  nodes[int(nodeIdx)].right = right
+  nodeIdx
+
+proc build*(T: typedesc[PointBvh], positions: seq[Vec3], indices: seq[int]): PointBvh =
+  var verts = indices
+  var nodes = newSeqOfCap[PtBvhNode](verts.len div 4 + 1)
+  if verts.len > 0:
+    discard buildNode(positions, verts, 0, verts.len, nodes)
+  PointBvh(nodes: nodes, verts: verts)
+
+proc queryAabb*(pb: PointBvh, q: Aabb, pad: float): seq[int] =
+  if pb.nodes.len == 0:
+    return @[]
+  var stack: seq[uint32] = @[0'u32]
+  while stack.len > 0:
+    let ni = stack.pop()
+    let node = pb.nodes[int(ni)]
+    if not node.aabb.overlaps(q, pad):
+      continue
+    if node.count > 0:
+      let s = int(node.left)
+      let e = s + int(node.count)
+      for i in s..<e:
+        result.add pb.verts[i]
+    else:
+      stack.add node.left
+      stack.add node.right

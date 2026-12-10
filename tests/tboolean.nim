@@ -728,3 +728,52 @@ suite "boolean assembly cleanup":
     m.cancelOpposingAndDupTris()
     check m.faces.len == 1
     check m.faces[0].verts == @[0, 1, 2]
+
+suite "boolean edge accounting and point bvh":
+  test "count bad or unoriented edges":
+    let cube = makeBox(1.0, 1.0, 1.0, 0)
+    check countBadOrUnorientedEdges(cube, noFrozen()) == 0
+    check countBadOrUnorientedEdges(newPolyMesh(), noFrozen()) == 1
+    var open = newPolyMesh()
+    discard open.addVert(vec3(0, 0, 0))
+    discard open.addVert(vec3(1, 0, 0))
+    discard open.addVert(vec3(0, 1, 0))
+    discard open.addFace(@[0, 1, 2], 0, none(string))
+    check countBadOrUnorientedEdges(open, noFrozen()) == 3
+    # Same direction on the shared edge: one unoriented pair + four boundary edges.
+    var sameDir = newPolyMesh()
+    for p in [vec3(0, 0, 0), vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0)]:
+      discard sameDir.addVert(p)
+    discard sameDir.addFace(@[0, 1, 2], 0, none(string))
+    discard sameDir.addFace(@[0, 1, 3], 0, none(string))
+    check countBadOrUnorientedEdges(sameDir, noFrozen()) == 5
+    # A seam only excuses a single-use edge, not a same-direction pair.
+    var keys = @[frozenKey(sameDir.verts[0]), frozenKey(sameDir.verts[1])]
+    keys.sort(cmpKey3)
+    check countBadOrUnorientedEdges(
+      sameDir, Frozen(keys: keys, edges: @[(keys[0], keys[1])])) == 5
+    var openKeys = @[frozenKey(open.verts[0]), frozenKey(open.verts[1])]
+    openKeys.sort(cmpKey3)
+    check countBadOrUnorientedEdges(
+      open, Frozen(keys: openKeys, edges: @[(openKeys[0], openKeys[1])])) == 2
+
+  test "point bvh query matches brute force":
+    var positions: seq[Vec3] = @[]
+    for i in 0..<200:
+      positions.add(vec3(float(i mod 20), float((i div 20) mod 10), float(i mod 7) * 0.5))
+    var indices: seq[int] = @[]
+    for i in 0..<positions.len:
+      indices.add i
+    let pb = PointBvh.build(positions, indices)
+    let q = Aabb(min: vec3(2, 2, 0), max: vec3(6, 5, 2))
+    var hits = pb.queryAabb(q, 0.0)
+    var expected: seq[int] = @[]
+    for i, p in positions:
+      if p.x >= q.min.x and p.x <= q.max.x and p.y >= q.min.y and p.y <= q.max.y and
+          p.z >= q.min.z and p.z <= q.max.z:
+        expected.add i
+    # The point BVH returns a candidate superset (leaf granularity), like the Rust one.
+    for e in expected:
+      check e in hits
+    let empty = PointBvh.build(@[], @[])
+    check empty.queryAabb(q, 0.0).len == 0
