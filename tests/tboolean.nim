@@ -1,5 +1,5 @@
 import std/[algorithm, math, options, unittest]
-import builderbadger/core/[analytic, boolean, cdt, mesh, primitives, vecmath]
+import builderbadger/core/[analytic, boolean, cdt, invariants, mesh, primitives, vecmath]
 
 proc trisOf(m: PolyMesh): seq[Tri] =
   for fi in 0..<m.faces.len:
@@ -1122,3 +1122,42 @@ suite "boolean tool perturbation":
     check abs(sz.x - (1.0 + 1.9e-5)) < 1e-12
     check bp.surfaces.len == b.surfaces.len
     check bp.surfaces[0].planeOrigin != b.surfaces[0].planeOrigin
+
+proc booleanOnce(a, b: PolyMesh, op: BoolOp): (PolyMesh, int) =
+  let aRef = new(PolyMesh)
+  aRef[] = a
+  var prep = withFaces(aRef, b, identityNormFrame(), none(LocalPatch))
+  prep.run(b, op, none(string), 0'u32)
+
+suite "boolean end to end":
+  test "box union, difference and intersect":
+    let a = makeBox(2.0, 2.0, 2.0, 0)
+    let b = makeBox(1.0, 1.0, 1.0, 0)
+    let (u, uBad) = booleanOnce(a, b, boUnion)
+    check uBad == 0
+    let ui = compute(u)
+    check ui.watertight
+    check abs(ui.volume - 8.0) < 1e-9
+
+    let (d, dBad) = booleanOnce(a, b, boDifference)
+    check dBad == 0
+    let di = compute(d)
+    check di.watertight
+    check abs(di.volume - 7.0) < 1e-9
+
+    let (x, xBad) = booleanOnce(a, b, boIntersect)
+    check xBad == 0
+    let xi = compute(x)
+    check xi.watertight
+    check abs(xi.volume - 1.0) < 1e-9
+
+  test "disjoint union keeps two components":
+    let a = makeBox(1.0, 1.0, 1.0, 0)
+    var b = makeBox(1.0, 1.0, 1.0, 0)
+    b.translate(vec3(10, 0, 0))
+    let (u, uBad) = booleanOnce(a, b, boUnion)
+    check uBad == 0
+    let ui = compute(u)
+    check ui.watertight
+    check ui.components == 2
+    check abs(ui.volume - 2.0) < 1e-9

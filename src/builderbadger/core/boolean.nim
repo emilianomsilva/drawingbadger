@@ -3887,3 +3887,57 @@ proc perturbTool*(
     for s in b.surfaces:
       let t = s.similarityTransformed(wPivot, sc, rot, wShift)
       bp.surfaces.add(if t.isSome: t.get else: s)
+
+## Run the prepared boolean: split/classify both operands, assemble, and
+## return the result with its final bad-edge count.
+proc run*(self: var PreparedCsgA, b: PolyMesh, op: BoolOp, bTag: Option[string], opId: uint32): (PolyMesh, int) =
+  if self.trisA.len == 0:
+    let m =
+      case op
+      of boUnion: b
+      of boDifference, boIntersect: newPolyMesh()
+    return (m, countBadEdges(m, noFrozen()))
+
+  self.tagTable.setLen(self.tagTableALen)
+  let bSurfOffset = uint32(self.a.surfaces.len)
+  let (trisB, metaB) = extractTris(
+    b, identityNormFrame(), bTag, self.bMatRemap, bSurfOffset, self.tagTable)
+  if trisB.len == 0:
+    if self.isLocal:
+      # The patch alone is not a result; let the global boolean decide.
+      return (newPolyMesh(), high(int))
+    var m: PolyMesh
+    case op
+    of boUnion, boDifference:
+      m = self.a[]
+      if self.nfFrame.active:
+        for v in mitems(m.verts):
+          v = self.nfFrame.toNorm(v)
+    of boIntersect:
+      m = newPolyMesh()
+    return (m, countBadEdges(m, noFrozen()))
+
+  var bvhB = build(trisB)
+  # Grade A's rebuilt region to the tool.
+  var extents = [bvhB.rootAabb.size().x, bvhB.rootAabb.size().y, bvhB.rootAabb.size().z]
+  sort(extents, totalCmp)
+  let splitLen =
+    if self.arrangement: ArrGrade * extents[1]
+    else: Inf
+  let fz = self.frozen
+  let srcA = self.trisA[0..<self.nSrcA]
+
+  var outTris = processCsgSide(
+    srcA, self.metaA, trisB, bvhB, op, true, splitLen, fz, self.arrangement)
+  let outB = processCsgSide(
+    trisB, metaB, self.trisA, self.bvhA, op, false, Inf, noFrozen(), self.arrangement)
+  outTris.add outB
+
+  var (m, bad) = assembleCleanMesh(outTris, self.tagTable, opId, self.frozen)
+  m.materials = self.mergedMats
+  m.smoothAngleDeg = self.a.smoothAngleDeg
+  m.weightedNormals = self.a.weightedNormals
+  if self.a.surfaces.len > 0 or b.surfaces.len > 0:
+    m.surfaces = self.a.surfaces
+    m.surfaces.add b.surfaces
+  (m, bad)
