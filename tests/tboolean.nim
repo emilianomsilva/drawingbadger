@@ -972,3 +972,52 @@ suite "boolean coplanar delaunay flips":
     m.faces[1].lineage = 5
     m.padWithTriangles(@[vec3(10, 0, 0), vec3(20, 0, 0)])
     check not delaunayFlipCoplanar(m)
+
+proc gridMesh(n: int): PolyMesh =
+  result = newPolyMesh()
+  for j in 0..n:
+    for i in 0..n:
+      discard result.addVert(vec3(float(i), float(j), 0))
+  let w = n + 1
+  for j in 0..<n:
+    for i in 0..<n:
+      let a = j * w + i
+      let b = a + 1
+      let c = a + w + 1
+      let d = a + w
+      discard result.addFace(@[a, b, c], 0, none(string))
+      discard result.addFace(@[a, c, d], 0, none(string))
+
+proc totalArea(m: PolyMesh): float =
+  for fi in 0..<m.faces.len:
+    result += m.faceArea(fi)
+
+suite "boolean coplanar simplification":
+  test "small meshes are rejected":
+    var m = makeBox(1.0, 1.0, 1.0, 0)
+    check not simplifyCoplanarMesh(m, noFrozen())
+
+  test "collapses a coplanar grid without flipping faces":
+    var m = gridMesh(4)
+    check m.faces.len == 32
+    let areaBefore = totalArea(m)
+    check simplifyCoplanarMesh(m, noFrozen())
+    check m.faces.len < 32
+    let areaAfter = totalArea(m)
+    check areaAfter > 0.0
+    check areaAfter <= areaBefore + 1e-9
+    for fi in 0..<m.faces.len:
+      let n = m.faceNormal(fi)
+      check n.z > 0.9
+      check n.lenSq() > 0.5
+    check compute(m).components == 1
+
+  test "frozen vertices block every collapse":
+    var m = gridMesh(4)
+    var keys: seq[array[3, uint64]] = @[]
+    for v in m.verts:
+      keys.add frozenKey(v)
+    keys.sort(cmpKey3)
+    let before = m.faces.len
+    check not simplifyCoplanarMesh(m, Frozen(keys: keys, edges: @[]))
+    check m.faces.len == before

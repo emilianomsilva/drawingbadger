@@ -3488,3 +3488,204 @@ proc delaunayFlipCoplanar*(mesh: var PolyMesh): bool =
           inQueue[int(hc)] = true
           queue.addLast hc
   flips > 0
+
+## Strictly manifold-preserving coplanar half-edge collapse: enforces the
+## Edelsbrunner link condition plus positive oriented area preservation.
+proc simplifyCoplanarMesh*(mesh: var PolyMesh, fz: Frozen): bool =
+  let nv = mesh.verts.len
+  let nf = mesh.faces.len
+  if nf < 12 or nv < 8:
+    return false
+  # Seam vertices neither collapse nor receive a collapse.
+  let fmask = fz.mask(mesh.verts)
+  var alive = newSeq[bool](nf)
+  for x in mitems(alive):
+    x = true
+  var fNorm: seq[Vec3] = newSeqOfCap[Vec3](nf)
+  var vFaces: seq[seq[uint32]] = newSeq[seq[uint32]](nv)
+
+  for fi, f in mesh.faces:
+    if f.verts.len != 3:
+      alive[fi] = false
+      fNorm.add Vec3Zero
+      continue
+    let a = mesh.verts[f.verts[0]]
+    let b = mesh.verts[f.verts[1]]
+    let c = mesh.verts[f.verts[2]]
+    fNorm.add (b - a).cross(c - a).normalized()
+    for vi in f.verts:
+      vFaces[vi].add uint32(fi)
+
+  var totalCollapsed = 0
+  var nbrsU: seq[int] = @[]
+  var nbrsV: seq[int] = @[]
+  var dirtyV = newSeq[bool](nv)
+  for x in mitems(dirtyV):
+    x = true
+  var needsPrune = newSeq[bool](nv)
+
+  for passIdx in 0..<3:
+    var passCollapsed = 0
+    for u in 0..<nv:
+      if not dirtyV[u]:
+        continue
+      dirtyV[u] = false
+      if isFrozen(fmask, u):
+        continue
+      if needsPrune[u]:
+        var kept: seq[uint32] = @[]
+        for fi in vFaces[u]:
+          if alive[int(fi)]:
+            kept.add fi
+        vFaces[u] = kept
+        needsPrune[u] = false
+      if vFaces[u].len < 3:
+        continue
+      # Distinct plane normals, consistent material, analytic surface groups.
+      var planes: seq[Vec3] = @[]
+      var surfs: seq[Option[SurfaceRef]] = @[]
+      let mat0 = mesh.faces[int(vFaces[u][0])].matId
+      var skip = false
+      for fi32 in vFaces[u]:
+        let fi = int(fi32)
+        if mesh.faces[fi].matId != mat0:
+          skip = true
+          break
+        let s = mesh.faces[fi].surface
+        if s notin surfs:
+          if surfs.len >= 2:
+            skip = true
+            break
+          surfs.add s
+        let n = fNorm[fi]
+        if n.lenSq() < 0.5:
+          skip = true
+          break
+        var seenPlane = false
+        for p in planes:
+          if p.dot(n) > 1.0 - 1e-6:
+            seenPlane = true
+            break
+        if not seenPlane:
+          if planes.len >= 2:
+            # Corner with >= 3 distinct planes: preserve exact geometry.
+            skip = true
+            break
+          planes.add n
+      if skip or planes.len == 0 or surfs.len > planes.len:
+        continue
+
+      # Deterministic sorted neighbor vertices of u.
+      nbrsU.setLen(0)
+      for fi32 in vFaces[u]:
+        for vi in mesh.faces[int(fi32)].verts:
+          if vi != u and vi notin nbrsU:
+            nbrsU.add vi
+      sort(nbrsU)
+
+      let pu = mesh.verts[u]
+      var targetV = -1
+      var sharedPair = [0, 0]
+
+      block tryNbr:
+        for v in nbrsU:
+          if isFrozen(fmask, v):
+            continue
+          let dir = mesh.verts[v] - pu
+          let dlen = dir.len()
+          if dlen < 1e-10:
+            continue
+          let udir = dir / dlen
+          # Exact zero-error plane/ridge constraint.
+          var offPlane = false
+          for p in planes:
+            if abs(p.dot(udir)) > 1e-5:
+              offPlane = true
+              break
+          if offPlane:
+            continue
+          # Shared alive faces between u and v (exactly 2).
+          var scnt = 0
+          for fi32 in vFaces[u]:
+            let fv = mesh.faces[int(fi32)].verts
+            if fv[0] == v or fv[1] == v or fv[2] == v:
+              if scnt < 2:
+                sharedPair[scnt] = int(fi32)
+              inc scnt
+          if scnt != 2:
+            continue
+          if needsPrune[v]:
+            var kept: seq[uint32] = @[]
+            for fi in vFaces[v]:
+              if alive[int(fi)]:
+                kept.add fi
+            vFaces[v] = kept
+            needsPrune[v] = false
+          nbrsV.setLen(0)
+          for fi32 in vFaces[v]:
+            for vi in mesh.faces[int(fi32)].verts:
+              if vi != v and vi notin nbrsV:
+                nbrsV.add vi
+          var common = 0
+          for x in nbrsU:
+            if x in nbrsV:
+              inc common
+          if common != 2:
+            continue
+
+          # Every remaining incident triangle must stay valid and unflipped.
+          let pv = mesh.verts[v]
+          var valid = true
+          for fi32 in vFaces[u]:
+            let fi = int(fi32)
+            if fi == sharedPair[0] or fi == sharedPair[1]:
+              continue
+            let fv = mesh.faces[fi].verts
+            let a = if fv[0] == u: pv else: mesh.verts[fv[0]]
+            let b = if fv[1] == u: pv else: mesh.verts[fv[1]]
+            let c = if fv[2] == u: pv else: mesh.verts[fv[2]]
+            let crossVal = (b - a).cross(c - a)
+            let cl = crossVal.len()
+            if cl < 1e-10 or crossVal.dot(fNorm[fi]) < cl * (1.0 - 1e-4):
+              valid = false
+              break
+          if not valid:
+            continue
+          targetV = v
+          break
+
+      if targetV >= 0:
+        let v = targetV
+        alive[sharedPair[0]] = false
+        alive[sharedPair[1]] = false
+        for deadFi in sharedPair:
+          for vi in mesh.faces[deadFi].verts:
+            needsPrune[vi] = true
+            dirtyV[vi] = true
+        var moved = move(vFaces[u])
+        for fi32 in moved:
+          let fi = int(fi32)
+          if not alive[fi]:
+            continue
+          for vi in mitems(mesh.faces[fi].verts):
+            if vi == u:
+              vi = v
+            else:
+              dirtyV[vi] = true
+          vFaces[v].add fi32
+        dirtyV[v] = true
+        inc passCollapsed
+        inc totalCollapsed
+    if passCollapsed == 0:
+      break
+
+  if totalCollapsed > 0:
+    var kept: seq[Face] = @[]
+    for idx, f in mesh.faces:
+      if alive[idx]:
+        kept.add f
+    mesh.faces = kept
+    mesh.compactUnusedVerts()
+    true
+  else:
+    false
