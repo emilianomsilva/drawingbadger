@@ -819,3 +819,29 @@ suite "boolean T-junction elimination":
       if 3 in f.verts:
         inc tipFaces
     check tipFaces == 1
+
+suite "boolean flap pruning":
+  test "clean mesh is unchanged":
+    var cube = makeBox(1.0, 1.0, 1.0, 0)
+    pruneFoldedFlaps(cube, noFrozen())
+    check cube.faces.len == 6
+
+  test "sliver flap on a host edge is removed":
+    var m = makeBox(1.0, 1.0, 1.0, 0)
+    let a = m.verts[0]
+    let b = m.verts[1]
+    let c = (a + b) * 0.5 + vec3(0, 1e-5, 1e-5)
+    let ci = m.addVert(c)
+    discard m.addFace(@[0, 1, ci], 0, none(string))
+    check m.faces.len == 7
+    check countBadEdges(m, noFrozen()) > 0
+    pruneFoldedFlaps(m, noFrozen())
+    check m.faces.len == 6
+
+  test "non-sliver flap is kept":
+    var m = makeBox(1.0, 1.0, 1.0, 0)
+    let ci = m.addVert(vec3(0, -2, 0))
+    discard m.addFace(@[0, 1, ci], 0, none(string))
+    check m.faces.len == 7
+    pruneFoldedFlaps(m, noFrozen())
+    check m.faces.len == 7

@@ -2777,3 +2777,172 @@ proc eliminateTJunctions*(mesh: var PolyMesh, segTol: float, fz: Frozen) =
           x = true
         continue
       break
+
+func edgeKeyU64(u, v: int): uint64 =
+  let (a, b) = if u < v: (u, v) else: (v, u)
+  (uint64(a) shl 32) or uint64(b)
+
+## Binary search a sorted `(edgeKey, count, first, last)` table.
+proc foldLookup(
+    counts: seq[(uint64, uint32, int, int)],
+    fz: Frozen,
+    fmask: seq[bool],
+    verts: seq[Vec3],
+    k: uint64,
+): (uint32, int, int) =
+  var lo = 0
+  var hi = counts.len - 1
+  var idx = -1
+  while lo <= hi:
+    let mid = (lo + hi) div 2
+    if counts[mid][0] == k:
+      idx = mid
+      break
+    if counts[mid][0] < k: lo = mid + 1
+    else: hi = mid - 1
+  if idx < 0:
+    return (0'u32, 0, 0)
+  var c = counts[idx][1]
+  # A frozen seam edge is virtually closed: report it as manifold (count 2).
+  if c == 1 and fz.seamEdge(fmask, verts, k):
+    c = 2
+  (c, counts[idx][2], counts[idx][3])
+
+proc isSliverFace(mesh: PolyMesh, fi: int): bool =
+  let f = mesh.faces[fi]
+  if f.verts.len != 3:
+    return false
+  let pa = mesh.verts[f.verts[0]]
+  let pb = mesh.verts[f.verts[1]]
+  let pc = mesh.verts[f.verts[2]]
+  let area2 = (pb - pa).cross(pc - pa).len()
+  let maxE = fmax(fmax((pb - pa).len(), (pc - pb).len()), fmax((pa - pc).len(), 1e-12))
+  area2 / maxE < 2e-3
+
+## Remove connected sliver flaps whose perimeter leaves the host mesh
+## manifold (every outer edge already has mesh count 1 or >= 3).
+proc pruneFoldedFlaps*(mesh: var PolyMesh, fz: Frozen) =
+  for _ in 0..<8:
+    if countBadEdges(mesh, fz) == 0:
+      return
+    let fmask = fz.mask(mesh.verts)
+    let nf = mesh.faces.len
+    var edgeInc: seq[(uint64, int)] = newSeqOfCap[(uint64, int)](nf * 3)
+    for fi, f in mesh.faces:
+      let n = f.verts.len
+      for i in 0..<n:
+        let u = f.verts[i]
+        let v = f.verts[(i + 1) mod n]
+        if u != v:
+          edgeInc.add((edgeKeyU64(u, v), fi))
+    sort(edgeInc)
+    var counts: seq[(uint64, uint32, int, int)] =
+      newSeqOfCap[(uint64, uint32, int, int)](edgeInc.len div 2 + 1)
+    var i = 0
+    while i < edgeInc.len:
+      let k = edgeInc[i][0]
+      var j = i + 1
+      while j < edgeInc.len and edgeInc[j][0] == k:
+        inc j
+      counts.add((k, uint32(j - i), i, j))
+      i = j
+
+    var toRemove: HashSet[int] = initHashSet[int]()
+    var visited = newSeq[bool](nf)
+    for seed in 0..<nf:
+      if visited[seed] or not isSliverFace(mesh, seed):
+        continue
+      let f = mesh.faces[seed]
+      let es = [
+        edgeKeyU64(f.verts[0], f.verts[1]),
+        edgeKeyU64(f.verts[1], f.verts[2]),
+        edgeKeyU64(f.verts[2], f.verts[0]),
+      ]
+      let cs = [
+        foldLookup(counts, fz, fmask, mesh.verts, es[0])[0],
+        foldLookup(counts, fz, fmask, mesh.verts, es[1])[0],
+        foldLookup(counts, fz, fmask, mesh.verts, es[2])[0],
+      ]
+      # Seed must touch at least one boundary (1) edge.
+      if not (1'u32 in cs):
+        continue
+      # Fast path: classic single-triangle [1, >=3, >=3] flap.
+      var csSorted = cs
+      sort(csSorted)
+      if csSorted[0] == 1'u32 and csSorted[1] >= 3'u32 and csSorted[2] >= 3'u32:
+        visited[seed] = true
+        toRemove.incl seed
+        continue
+      # Generalized path: flood-fill a small connected sliver-flap component
+      # across internal count==2 edges.
+      var comp: seq[int] = @[]
+      var queue: seq[int] = @[]
+      visited[seed] = true
+      queue.add seed
+      var validComp = true
+      while queue.len > 0:
+        let cur = queue.pop()
+        comp.add cur
+        if comp.len > 16:
+          validComp = false
+          break
+        let cf = mesh.faces[cur]
+        for eIdx in 0..<3:
+          let ek = edgeKeyU64(cf.verts[eIdx], cf.verts[(eIdx + 1) mod 3])
+          let (cnt, s, e) = foldLookup(counts, fz, fmask, mesh.verts, ek)
+          if cnt == 2'u32:
+            var foundSliverNbr = false
+            for idx in s..<e:
+              let nbr = edgeInc[idx][1]
+              if nbr == cur:
+                continue
+              if isSliverFace(mesh, nbr):
+                foundSliverNbr = true
+                if not visited[nbr]:
+                  visited[nbr] = true
+                  queue.add nbr
+            if not foundSliverNbr:
+              # Would expose a non-sliver host manifold edge.
+              validComp = false
+              break
+        if not validComp:
+          break
+      if not validComp or comp.len == 0:
+        continue
+      # Verify the external boundary of comp.
+      var compEdges: seq[uint64] = newSeqOfCap[uint64](comp.len * 3)
+      for fi in comp:
+        let cf = mesh.faces[fi]
+        for eIdx in 0..<3:
+          compEdges.add edgeKeyU64(cf.verts[eIdx], cf.verts[(eIdx + 1) mod 3])
+      sort(compEdges)
+      var hasB = false
+      var hasNm = false
+      var touchesHost2 = false
+      var ei = 0
+      while ei < compEdges.len:
+        let ek = compEdges[ei]
+        var ej = ei + 1
+        while ej < compEdges.len and compEdges[ej] == ek:
+          inc ej
+        if ej - ei == 1:
+          let cnt = foldLookup(counts, fz, fmask, mesh.verts, ek)[0]
+          if cnt == 1'u32:
+            hasB = true
+          elif cnt >= 3'u32:
+            hasNm = true
+          else:
+            touchesHost2 = true
+            break
+        ei = ej
+      if hasB and hasNm and not touchesHost2:
+        for fi in comp:
+          toRemove.incl fi
+
+    if toRemove.len == 0:
+      break
+    var kept: seq[Face] = @[]
+    for idx, f in mesh.faces:
+      if not toRemove.contains(idx):
+        kept.add f
+    mesh.faces = kept
