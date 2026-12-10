@@ -864,3 +864,22 @@ suite "boolean isolated flipped faces":
     let cubeBefore = cube.faces
     fixIsolatedFlippedFaces(cube)
     check cube.faces == cubeBefore
+
+suite "boolean micro hole sealing":
+  test "closed meshes are unchanged":
+    var tetra = tetraMesh()
+    check not sealMicroTriHoles(tetra, noFrozen())
+    var cube = makeBox(1.0, 1.0, 1.0, 0)
+    check not sealMicroTriHoles(cube, noFrozen())
+
+  test "seals a micro sliver boundary cycle":
+    var m = tetraMesh()
+    let a = m.addVert(vec3(0, 0, 0))
+    let b = m.addVert(vec3(1, 0, 0))
+    let c = m.addVert(vec3(0.5, 1e-5, 0))
+    discard m.addFace(@[a, b, c], 0, none(string))
+    check m.faces.len == 5
+    let changed = sealMicroTriHoles(m, noFrozen())
+    check changed
+    check m.faces.len == 6
+    check m.faces[^1].verts.len == 3

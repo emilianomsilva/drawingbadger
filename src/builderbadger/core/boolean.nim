@@ -2988,3 +2988,155 @@ proc fixIsolatedFlippedFaces*(mesh: var PolyMesh) =
       swap(mesh.faces[fi].verts[1], mesh.faces[fi].verts[2])
       if mesh.faces[fi].surface.isSome:
         mesh.faces[fi].surface = some(mesh.faces[fi].surface.get.flipped())
+
+## Seal isolated 3-edge micro-sliver boundary holes `(a -> b -> c -> a)`.
+## Adds the matching closing triangle `[a, c, b]` inheriting material/tag from
+## the longest adjacent edge. Returns true if anything changed.
+proc sealMicroTriHoles*(mesh: var PolyMesh, fz: Frozen): bool =
+  let nf = mesh.faces.len
+  if nf < 4:
+    return false
+  let fmask = fz.mask(mesh.verts)
+  var halfEdges: seq[(uint64, int, int, uint32)] =
+    newSeqOfCap[(uint64, int, int, uint32)](nf * 3)
+  for fi, f in mesh.faces:
+    if f.verts.len != 3:
+      continue
+    for ei in 0..<3:
+      let u = f.verts[ei]
+      let v = f.verts[(ei + 1) mod 3]
+      if u == v:
+        continue
+      let (lo, hi) = if u < v: (uint64(u), uint64(v)) else: (uint64(v), uint64(u))
+      halfEdges.add(((lo shl 32) or hi, u, v, uint32(fi)))
+  halfEdges.sort(proc(x, y: (uint64, int, int, uint32)): int =
+    result = cmp(x[0], y[0])
+    if result == 0:
+      result = cmp(x[3], y[3])
+  )
+
+  # Strictly naked boundary half-edges `(u -> v)` (undirected count == 1).
+  var bEdges: seq[(int, int, uint32)] = @[]
+  var i = 0
+  while i < halfEdges.len:
+    let ek = halfEdges[i][0]
+    var j = i + 1
+    while j < halfEdges.len and halfEdges[j][0] == ek:
+      inc j
+    if j - i == 1 and not fz.seamEdge(fmask, mesh.verts, ek):
+      bEdges.add((halfEdges[i][1], halfEdges[i][2], halfEdges[i][3]))
+    i = j
+  if bEdges.len < 3 or bEdges.len > 48:
+    return false
+
+  # Match 3-cycles `(a -> b), (b -> c), (c -> a)` where each vertex has a unique outgoing edge.
+  var used = newSeq[bool](bEdges.len)
+  var added = false
+  for i0 in 0..<bEdges.len:
+    if used[i0]:
+      continue
+    let (a, b, f0) = bEdges[i0]
+    var i1 = -1
+    for k in 0..<bEdges.len:
+      if not used[k] and bEdges[k][0] == b:
+        i1 = k
+        break
+    if i1 < 0:
+      continue
+    let c = bEdges[i1][1]
+    let f1 = bEdges[i1][2]
+    if c == a or c == b:
+      continue
+    var i2 = -1
+    for k in 0..<bEdges.len:
+      if not used[k] and bEdges[k][0] == c and bEdges[k][1] == a:
+        i2 = k
+        break
+    if i2 < 0:
+      continue
+    let f2 = bEdges[i2][2]
+    let pa = mesh.verts[a]
+    let pb = mesh.verts[b]
+    let pc = mesh.verts[c]
+    let e0 = (pb - pa).len()
+    let e1 = (pc - pb).len()
+    let e2 = (pa - pc).len()
+    let maxE = fmax(fmax(fmax(e0, e1), e2), 1e-12)
+    let h = (pb - pa).cross(pc - pa).len() / maxE
+    # Only seal genuine micro-sliver seam holes.
+    if h < 1e-4:
+      let srcFi =
+        if e0 >= e1 and e0 >= e2: int(f0)
+        elif e1 >= e2: int(f1)
+        else: int(f2)
+      let src = mesh.faces[srcFi]
+      var nfFace = newFace(@[a, c, b], src.lineage, src.opId)
+      nfFace.matId = src.matId
+      nfFace.surface = src.surface
+      mesh.faces.add nfFace
+      used[i0] = true
+      used[i1] = true
+      used[i2] = true
+      added = true
+
+  # Second pass: resolve 4-edge pinched sliver boundary cycles
+  # `(m -> b -> a -> c -> m)` by morphing corner `a` to `m`.
+  var morphed = false
+  for i0 in 0..<bEdges.len:
+    if used[i0]:
+      continue
+    let (b, a, fi) = bEdges[i0]
+    var i1 = -1
+    for k in 0..<bEdges.len:
+      if not used[k] and bEdges[k][0] == a and bEdges[k][2] == fi and bEdges[k][1] != b:
+        i1 = k
+        break
+    if i1 < 0:
+      continue
+    let c = bEdges[i1][1]
+    var i2 = -1
+    for k in 0..<bEdges.len:
+      if not used[k] and bEdges[k][0] == c and bEdges[k][1] != a and bEdges[k][1] != b:
+        i2 = k
+        break
+    if i2 < 0:
+      continue
+    let m = bEdges[i2][1]
+    var i3 = -1
+    for k in 0..<bEdges.len:
+      if not used[k] and bEdges[k][0] == m and bEdges[k][1] == b:
+        i3 = k
+        break
+    if i3 < 0:
+      continue
+    if mesh.faces[fi].verts.len != 3:
+      continue
+    let pa = mesh.verts[a]
+    let pb = mesh.verts[b]
+    let pc = mesh.verts[c]
+    let pm = mesh.verts[m]
+    let maxAb = fmax(fmax(fmax((pb - pa).len(), (pm - pa).len()), (pm - pb).len()), 1e-12)
+    let maxAc = fmax(fmax(fmax((pc - pa).len(), (pm - pa).len()), (pm - pc).len()), 1e-12)
+    let hAb = (pb - pa).cross(pm - pa).len() / maxAb
+    let hAc = (pc - pa).cross(pm - pa).len() / maxAc
+    if hAb >= 2e-4 or hAc >= 2e-4:
+      continue
+    let nOld = (pa - pb).cross(pc - pb)
+    let nNew = (pm - pb).cross(pc - pb)
+    let oldSq = nOld.lenSq()
+    let newSq = nNew.lenSq()
+    if oldSq < 1e-24 or newSq < 1e-24 or nNew.dot(nOld) <= 1e-6 * fmin(oldSq, newSq):
+      continue
+    var pos = -1
+    for idx, v in mesh.faces[fi].verts:
+      if v == a:
+        pos = idx
+        break
+    if pos >= 0:
+      mesh.faces[fi].verts[pos] = m
+      used[i0] = true
+      used[i1] = true
+      used[i2] = true
+      used[i3] = true
+      morphed = true
+  added or morphed
