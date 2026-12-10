@@ -17,7 +17,9 @@ Module-by-module map from `references/sculta-main/` to `src/`. Status values:
 | `selector.rs` | `core/selector.nim` | done |
 | `primitives.rs` | `core/primitives.nim` | partial: box, cone/cylinder, sphere, torus |
 | `boolean.rs` | — | pending |
-| `bvh4.rs`, `cdt.rs`, `simd.rs` | — | pending |
+| `bvh4.rs` | `core/bvh4.nim` | done (scalar per-lane f32, same rounding) |
+| `cdt.rs` | `core/cdt.nim` | done |
+| `simd.rs` | — | pending (folded into scalar lanes for now) |
 | `scene.rs` | — | pending |
 | `export.rs` | `core/exporters.nim` | partial: GLB, OBJ, binary STL |
 | `export_opts.rs` | — | pending |
@@ -45,7 +47,7 @@ Module-by-module map from `references/sculta-main/` to `src/`. Status values:
 
 ## Verification
 
-- `nimble test`: 62 tests (vecmath, units, weld differential, invariants, selectors,
-  primitives, exporters).
+- `nimble test`: 74 tests (vecmath, units, weld differential, invariants, selectors,
+  primitives, exporters, BVH4, CDT).
 - `tools/parity.nim`: 31 corpus scripts, self-parity against the Rust binary
   passes. Wire the Nim CLI in as `--candidate` as it comes online.

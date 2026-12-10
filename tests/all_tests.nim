@@ -5,3 +5,5 @@ include tinvariants
 include tprimitives
 include tselector
 include texport
+include tbvh4
+include tcdt
