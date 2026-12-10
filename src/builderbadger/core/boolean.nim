@@ -1321,3 +1321,189 @@ proc connectedFaceGroups*(mesh: PolyMesh): seq[seq[int]] =
       rootToCid[r] = uint32(result.len)
       result.add @[]
     result[int(rootToCid[r])].add fi
+
+# ---------------------------------------------------------------------------
+# Operand preparation
+# ---------------------------------------------------------------------------
+
+## Extract triangulated geometry and provenance from a whole mesh.
+proc extractTris*(
+    mesh: PolyMesh,
+    nfFrame: NormFrame,
+    extraTag: Option[string],
+    matRemap: seq[uint16],
+    surfOffset: uint32,
+    tagTable: var seq[seq[Tag]],
+): (seq[Tri], seq[TriMeta]) =
+  let cap = mesh.faces.len * 2
+  var outp = newSeqOfCap[Tri](cap)
+  var meta = newSeqOfCap[TriMeta](cap)
+  for fi, f in mesh.faces:
+    let tid = internTags(f.tags, extraTag, tagTable)
+    let mid =
+      if matRemap.len == 0: f.matId
+      elif int(f.matId) < matRemap.len: matRemap[int(f.matId)]
+      else: 0'u16
+    var surf: Option[SurfaceRef] = none(SurfaceRef)
+    if f.surface.isSome:
+      let sr = f.surface.get
+      surf = some(newSurfaceRef(sr.id + surfOffset, sr.sameSense))
+    let tm = TriMeta(tagIdx: tid, matId: mid, surface: surf, lineage: f.lineage)
+    for tri in mesh.triangulateFace(fi):
+      let t = fromVerts(
+        nfFrame.toNorm(mesh.verts[tri[0]]),
+        nfFrame.toNorm(mesh.verts[tri[1]]),
+        nfFrame.toNorm(mesh.verts[tri[2]]),
+      )
+      if t.isSome:
+        outp.add t.get
+        meta.add tm
+  (outp, meta)
+
+## Extract triangles (with provenance) of selected faces only.
+proc extractTrisOf*(
+    mesh: PolyMesh,
+    faces: openArray[int],
+    nfFrame: NormFrame,
+    tagTable: var seq[seq[Tag]],
+): (seq[Tri], seq[TriMeta]) =
+  let cap = faces.len * 2
+  var outp = newSeqOfCap[Tri](cap)
+  var meta = newSeqOfCap[TriMeta](cap)
+  for fi in faces:
+    let f = mesh.faces[fi]
+    let tid = internTags(f.tags, none(string), tagTable)
+    let tm = TriMeta(tagIdx: tid, matId: f.matId, surface: f.surface, lineage: f.lineage)
+    for tri in mesh.triangulateFace(fi):
+      let t = fromVerts(
+        nfFrame.toNorm(mesh.verts[tri[0]]),
+        nfFrame.toNorm(mesh.verts[tri[1]]),
+        nfFrame.toNorm(mesh.verts[tri[2]]),
+      )
+      if t.isSome:
+        outp.add t.get
+        meta.add tm
+  (outp, meta)
+
+## Extract only hot triangle geometry for classification-only faces.
+proc extractTrisGeomOnly*(
+    mesh: PolyMesh,
+    faces: openArray[int],
+    nfFrame: NormFrame,
+    outp: var seq[Tri],
+) =
+  for fi in faces:
+    for tri in mesh.triangulateFace(fi):
+      let t = fromVerts(
+        nfFrame.toNorm(mesh.verts[tri[0]]),
+        nfFrame.toNorm(mesh.verts[tri[1]]),
+        nfFrame.toNorm(mesh.verts[tri[2]]),
+      )
+      if t.isSome:
+        outp.add t.get
+
+## Output-sensitive split bookkeeping for operand A.
+type
+  LocalPatch* = object
+    ## Faces of A rebuilt by the boolean, in face order.
+    patch*: seq[int]
+    ## Faces of A copied unchanged, in face order.
+    keep*: seq[int]
+    ## Indices into `keep` of kept faces touching at least one seam vertex.
+    seamKeepPos*: seq[int]
+    ## Exact working-space position key of each seam vertex, sorted, with its index in A.
+    seamKeys*: seq[(array[3, uint64], int)]
+    ## The same for every patch vertex (seam included).
+    patchVkeys*: seq[(array[3, uint64], int)]
+    ## Seam edges as sorted position-key pairs.
+    seamEdges*: seq[(array[3, uint64], array[3, uint64])]
+    ## Kept faces a parity ray from a point of B can reach.
+    classify*: seq[int]
+    ## Bounds of all of A (root box of the partial classification BVH).
+    aBounds*: Aabb
+
+  PreparedCsgA* = object
+    a*: ref PolyMesh
+    nfFrame*: NormFrame
+    trisA*: seq[Tri]
+    metaA*: seq[TriMeta]
+    bvhA*: TriBvh
+    ## Leading `nSrcA` triangles of `trisA` are subdivided and emitted; the
+    ## rest only classify B's fragments.
+    nSrcA*: int
+    ## Seam with untouched faces (empty for a global boolean).
+    frozen*: Frozen
+    ## Split triangles exactly along intersection segments.
+    arrangement*: bool
+    tagTable*: seq[seq[Tag]]
+    tagTableALen*: int
+    mergedMats*: seq[Material]
+    bMatRemap*: seq[uint16]
+
+## Prepare operand A for a global (`local == none`) or localized boolean.
+proc withFaces*(
+    a: ref PolyMesh,
+    b: PolyMesh,
+    nfFrame: NormFrame,
+    local: Option[LocalPatch],
+): PreparedCsgA =
+  # Merge material palettes from A and B (invariant across vertex perturbations of B).
+  var mergedMats = a.materials
+  var bMatRemap: seq[uint16] = @[]
+  if b.materials.len > 0:
+    if mergedMats.len == 0 and a.faces.len > 0:
+      mergedMats.add defaultMaterial()
+    for bm in b.materials:
+      var pos = -1
+      for i, m in mergedMats:
+        if m == bm:
+          pos = i
+          break
+      if pos >= 0:
+        bMatRemap.add uint16(pos)
+      else:
+        let idx = uint16(mergedMats.len)
+        mergedMats.add bm
+        bMatRemap.add idx
+
+  var tagTable: seq[seq[Tag]] = newSeqOfCap[seq[Tag]](16)
+  var trisA: seq[Tri]
+  var metaA: seq[TriMeta]
+  var nSrcA: int
+  var frozen: Frozen
+  if local.isNone:
+    (trisA, metaA) = extractTris(a[], nfFrame, none(string), @[], 0'u32, tagTable)
+    nSrcA = trisA.len
+    frozen = noFrozen()
+  else:
+    let lp = local.get
+    (trisA, metaA) = extractTrisOf(a[], lp.patch, nfFrame, tagTable)
+    nSrcA = trisA.len
+    extractTrisGeomOnly(a[], lp.classify, nfFrame, trisA)
+    var keys: seq[array[3, uint64]] = @[]
+    for item in lp.seamKeys:
+      keys.add item[0]
+    frozen = Frozen(keys: keys, edges: lp.seamEdges)
+
+  let tagTableALen = tagTable.len
+  let bvhA =
+    if local.isNone: build(trisA)
+    else: build(trisA).intoPartial(local.get.aBounds)
+
+  PreparedCsgA(
+    a: a,
+    nfFrame: nfFrame,
+    trisA: trisA,
+    metaA: metaA,
+    bvhA: bvhA,
+    nSrcA: nSrcA,
+    frozen: frozen,
+    arrangement: true,
+    tagTable: tagTable,
+    tagTableALen: tagTableALen,
+    mergedMats: mergedMats,
+    bMatRemap: bMatRemap,
+  )
+
+func isLocal*(p: PreparedCsgA): bool =
+  p.nSrcA < p.trisA.len or p.frozen.keys.len > 0

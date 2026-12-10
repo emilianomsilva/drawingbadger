@@ -369,3 +369,68 @@ suite "boolean localization helpers":
     check two.len == 2
     check two[0].len + two[1].len == 12
     check connectedFaceGroups(newPolyMesh()).len == 0
+
+suite "boolean operand preparation":
+  test "extract tris from a whole mesh":
+    let box = makeBox(1.0, 1.0, 1.0, 0)
+    var tagTable: seq[seq[Tag]] = @[]
+    let (tris, meta) = extractTris(box, identityNormFrame(), none(string), @[], 0'u32, tagTable)
+    check tris.len == 12
+    check meta.len == 12
+    check tagTable.len == 6
+    for tm in meta:
+      check int(tm.tagIdx) < tagTable.len
+
+  test "extract tris applies the norm frame":
+    let box = makeBox(1.0, 1.0, 1.0, 0)
+    let frame = NormFrame(center: vec3(1, 0, 0), scale: 2.0, invScale: 0.5, active: true)
+    var tagTable: seq[seq[Tag]] = @[]
+    let (tris, _) = extractTris(box, frame, none(string), @[], 0'u32, tagTable)
+    let firstCorner = box.verts[box.triangulateFace(0)[0][0]]
+    check tris[0].v[0] == frame.toNorm(firstCorner)
+
+  test "extract selected faces and geometry only":
+    let box = makeBox(1.0, 1.0, 1.0, 0)
+    var tagTable: seq[seq[Tag]] = @[]
+    var tris: seq[Tri]
+    var meta: seq[TriMeta]
+    (tris, meta) = extractTrisOf(box, [0], identityNormFrame(), tagTable)
+    check tris.len == 2
+    check meta.len == 2
+    extractTrisGeomOnly(box, [1, 2], identityNormFrame(), tris)
+    check tris.len == 6
+
+  test "prepared csg a global":
+    var meshA = makeBox(1.0, 1.0, 1.0, 0)
+    let aRef = new(PolyMesh)
+    aRef[] = meshA
+    var meshB = makeBox(2.0, 2.0, 2.0, 0)
+    let bMat = material("b", [0.1'f32, 0.2'f32, 0.3'f32, 1.0'f32])
+    discard meshB.addMaterial(bMat)
+    let p = withFaces(aRef, meshB, identityNormFrame(), none(LocalPatch))
+    check p.nSrcA == p.trisA.len
+    check p.frozen.keys.len == 0
+    check not p.bvhA.bvh.isEmpty
+    check p.mergedMats.len == 2
+    check p.bMatRemap == @[1'u16]
+    check not p.isLocal
+
+  test "prepared csg a localized":
+    var meshA = makeBox(1.0, 1.0, 1.0, 0)
+    let aRef = new(PolyMesh)
+    aRef[] = meshA
+    let meshB = makeBox(2.0, 2.0, 2.0, 0)
+    var seamKey = frozenKey(meshA.verts[0])
+    let lp = LocalPatch(
+      patch: @[0],
+      keep: @[1, 2, 3, 4, 5],
+      classify: @[1],
+      seamKeys: @[(seamKey, 0)],
+      seamEdges: @[],
+      aBounds: meshA.aabb(),
+    )
+    let p = withFaces(aRef, meshB, identityNormFrame(), some(lp))
+    check p.nSrcA == 2
+    check p.trisA.len == 4
+    check p.frozen.keys.len == 1
+    check p.isLocal
