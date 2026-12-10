@@ -929,3 +929,46 @@ suite "boolean coplanar sliver unfolding":
     var undo: FaceVertsUndo = @[]
     check not unfoldCoplanarSlivers(m, undo)
     check m.faces[0].verts == @[0, 1, 2]
+
+proc padWithTriangles(m: var PolyMesh, bases: seq[Vec3]) =
+  for base in bases:
+    let i0 = m.addVert(base)
+    let i1 = m.addVert(base + vec3(1, 0, 0))
+    let i2 = m.addVert(base + vec3(0, 1, 0))
+    discard m.addFace(@[i0, i1, i2], 0, none(string))
+
+suite "boolean coplanar delaunay flips":
+  test "flip predicate":
+    check flipImprovesCoplanar(vec3(-1, 0, 0), vec3(1, 0, 0), vec3(0, -1, 0), vec3(0, 0.5, 0))
+    check not flipImprovesCoplanar(vec3(-1, 0, 0), vec3(1, 0, 0), vec3(0, -1, 0), vec3(0, 2, 0))
+    check not flipImprovesCoplanar(vec3(-1, 0, 0), vec3(1, 0, 0), vec3(0, -1, 0), vec3(0, 0.5, 1))
+
+  test "flips a coplanar pair to the better diagonal":
+    var m = newPolyMesh()
+    for p in [vec3(-1, 0, 0), vec3(1, 0, 0), vec3(0, -1, 0), vec3(0, 0.5, 0)]:
+      discard m.addVert(p)
+    discard m.addFace(@[0, 1, 2], 0, none(string))
+    discard m.addFace(@[1, 0, 3], 0, none(string))
+    m.faces[0].lineage = 5
+    m.faces[1].lineage = 5
+    m.padWithTriangles(@[vec3(10, 0, 0), vec3(20, 0, 0)])
+    check delaunayFlipCoplanar(m)
+    var hasCd = false
+    for f in m.faces:
+      let n = f.verts.len
+      for i in 0..<n:
+        let (u, v) = (f.verts[i], f.verts[(i + 1) mod n])
+        if (u == 2 and v == 3) or (u == 3 and v == 2):
+          hasCd = true
+    check hasCd
+
+  test "does not flip when the quad is not Delaunay":
+    var m = newPolyMesh()
+    for p in [vec3(-1, 0, 0), vec3(1, 0, 0), vec3(0, -1, 0), vec3(0, 2, 0)]:
+      discard m.addVert(p)
+    discard m.addFace(@[0, 1, 2], 0, none(string))
+    discard m.addFace(@[1, 0, 3], 0, none(string))
+    m.faces[0].lineage = 5
+    m.faces[1].lineage = 5
+    m.padWithTriangles(@[vec3(10, 0, 0), vec3(20, 0, 0)])
+    check not delaunayFlipCoplanar(m)

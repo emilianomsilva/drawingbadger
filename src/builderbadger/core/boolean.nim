@@ -6,7 +6,7 @@
 ## ray/triangle predicate, ray-parity inside tests, and the Generalized
 ## Winding Number fallback. The arrangement/split/repair stages follow.
 
-import std/[algorithm, bitops, math, options, sets]
+import std/[algorithm, bitops, deques, math, options, sets]
 import ./[analytic, bvh4, cdt, mesh, vecmath]
 
 const PlaneEps = 1e-7
@@ -3252,3 +3252,239 @@ proc unfoldCoplanarSlivers*(mesh: var PolyMesh, undo: var FaceVertsUndo, record:
     if not flippedAny:
       break
   anyChanged
+
+# ---------------------------------------------------------------------------
+# Coplanar Delaunay flips
+# ---------------------------------------------------------------------------
+
+## Compact open-addressed undirected edge set for incremental edge flips.
+type
+  FlipEdgeSet* = object
+    slots*: seq[uint64]
+    mask*: int
+
+const
+  FlipEmpty = high(uint64)
+  FlipTomb = high(uint64) - 1
+
+func nextPow2Local(x: int): int =
+  var v = 1
+  while v < x:
+    v = v shl 1
+  max(v, 64)
+
+func withCapacity*(T: typedesc[FlipEdgeSet], nEdges: int): FlipEdgeSet =
+  let cap = nextPow2Local(nEdges * 2)
+  result.slots = newSeq[uint64](cap)
+  for s in mitems(result.slots):
+    s = FlipEmpty
+  result.mask = cap - 1
+
+func hashEdge(s: FlipEdgeSet, key: uint64): int =
+  var h = key * 0x9E37_79B9_7F4A_7C15'u64
+  h = h xor (h shr 32)
+  int(h and uint64(s.mask))
+
+func contains*(s: FlipEdgeSet, key: uint64): bool =
+  var idx = s.hashEdge(key)
+  while true:
+    let slot = s.slots[idx]
+    if slot == key:
+      return true
+    if slot == FlipEmpty:
+      return false
+    idx = (idx + 1) and s.mask
+
+func insert*(s: var FlipEdgeSet, key: uint64) =
+  var idx = s.hashEdge(key)
+  var firstTomb = -1
+  while true:
+    let slot = s.slots[idx]
+    if slot == key:
+      return
+    if slot == FlipEmpty:
+      let dst = if firstTomb >= 0: firstTomb else: idx
+      s.slots[dst] = key
+      return
+    if slot == FlipTomb and firstTomb < 0:
+      firstTomb = idx
+    idx = (idx + 1) and s.mask
+
+func remove*(s: var FlipEdgeSet, key: uint64) =
+  var idx = s.hashEdge(key)
+  while true:
+    let slot = s.slots[idx]
+    if slot == key:
+      s.slots[idx] = FlipTomb
+      return
+    if slot == FlipEmpty:
+      return
+    idx = (idx + 1) and s.mask
+
+## Whether the diagonal (c, d) gives a better-shaped pair: coplanar, strictly
+## convex quad, and d inside the circumcircle of (a, b, c).
+func flipImprovesCoplanar*(pa, pb, pc, pd: Vec3): bool =
+  let ab = pb - pa
+  let ac = pc - pa
+  let ad = pd - pa
+  let n1 = ab.cross(ac)
+  let n2 = (-ab).cross(pd - pb)
+  let l1Sq = n1.lenSq()
+  let l2Sq = n2.lenSq()
+  let scaleSq = fmax(fmax(ab.lenSq(), ac.lenSq()), ad.lenSq())
+  let areaFloorSq = 1e-28 * scaleSq * scaleSq
+  if l1Sq <= areaFloorSq or l2Sq <= areaFloorSq:
+    return false
+  let (l1, l2) = (sqrt(l1Sq), sqrt(l2Sq))
+  let n = n1 * (1.0 / l1)
+  # Coplanar to round-off, with the same facing.
+  if n.dot(n2) < (1.0 - 1e-12) * l2 or
+      abs(ad.dot(n)) > 1e-10 * fmax(sqrt(scaleSq), 1.0):
+    return false
+  # Strictly convex quad: both new triangles keep the facing with real area.
+  let dc = pc - pd
+  let db = pb - pd
+  let t1 = ad.cross(ac)
+  let t2 = db.cross(dc)
+  let minArea = 1e-9 * (l1 + l2)
+  if t1.dot(n) <= minArea or t2.dot(n) <= minArea:
+    return false
+  # Trig-free Delaunay check.
+  let ca = (pa - pc).dot(pb - pc)
+  let cb = db.dot(pa - pd)
+  let s = l1 * cb + ca * l2
+  if s >= 0.0:
+    return false
+  if ca < 0.0 and cb < 0.0 and ca * cb > l1 * l2:
+    return true
+  let prodLen = sqrt((l1Sq + ca * ca) * (l2Sq + cb * cb))
+  -s > 1e-9 * prodLen
+
+## Delaunay edge flips between coplanar triangles of one planar region using
+## a half-edge twin table and a dirty-edge worklist.
+proc delaunayFlipCoplanar*(mesh: var PolyMesh): bool =
+  let nf = mesh.faces.len
+  if nf < 4:
+    return false
+  var edgeInc: seq[(uint64, uint32)] = newSeqOfCap[(uint64, uint32)](nf * 3)
+  for fi, f in mesh.faces:
+    if f.verts.len != 3:
+      continue
+    for ei in 0..<3:
+      let (u, v) = (f.verts[ei], f.verts[(ei + 1) mod 3])
+      if u != v:
+        edgeInc.add((edgeKeyU64(u, v), uint32(3 * fi + ei)))
+  sort(edgeInc)
+
+  let nHe = nf * 3
+  var twin = newSeq[uint32](nHe)
+  for x in mitems(twin):
+    x = high(uint32)
+  var edgeSet = FlipEdgeSet.withCapacity(edgeInc.len div 2 + 16)
+  var queue: Deque[uint32] = initDeque[uint32](nf)
+  var inQueue = newSeq[bool](nHe)
+
+  # Copy the grouping metadata out so the comparison never captures `mesh`.
+  type FaceGroup = tuple[matId: uint16, opId: uint32, surface: Option[SurfaceRef], lineage: LineageId]
+  var faceGroup: seq[FaceGroup] = newSeqOfCap[FaceGroup](nf)
+  for f in mesh.faces:
+    faceGroup.add((f.matId, f.opId, f.surface, f.lineage))
+  let sameGroup = proc(g: seq[FaceGroup], f1, f2: int): bool =
+    g[f1].matId == g[f2].matId and g[f1].opId == g[f2].opId and
+      g[f1].surface == g[f2].surface and g[f1].lineage == g[f2].lineage
+
+  var i = 0
+  while i < edgeInc.len:
+    let ek = edgeInc[i][0]
+    edgeSet.insert ek
+    var j = i + 1
+    while j < edgeInc.len and edgeInc[j][0] == ek:
+      inc j
+    if j - i == 2:
+      let h1 = edgeInc[i][1]
+      let h2 = edgeInc[i + 1][1]
+      let (f1, e1) = (int(h1 div 3), int(h1 mod 3))
+      let (f2, e2) = (int(h2 div 3), int(h2 mod 3))
+      if f1 != f2 and
+          mesh.faces[f1].verts[e1] == mesh.faces[f2].verts[(e2 + 1) mod 3] and
+          mesh.faces[f1].verts[(e1 + 1) mod 3] == mesh.faces[f2].verts[e2]:
+        twin[int(h1)] = h2
+        twin[int(h2)] = h1
+        if sameGroup(faceGroup, f1, f2):
+          let hc = min(h1, h2)
+          inQueue[int(hc)] = true
+          queue.addLast hc
+    i = j
+
+  var flips = 0
+  let maxPops = 48 * nf + 64
+  var pops = 0
+  while queue.len > 0:
+    let h1 = queue.popFirst()
+    inQueue[int(h1)] = false
+    inc pops
+    if pops > maxPops:
+      break
+    let h2 = twin[int(h1)]
+    if h2 == high(uint32):
+      continue
+    let (f1, e1) = (int(h1 div 3), int(h1 mod 3))
+    let (f2, e2) = (int(h2 div 3), int(h2 mod 3))
+    if f1 == f2 or not sameGroup(faceGroup, f1, f2):
+      continue
+    let a = mesh.faces[f1].verts[e1]
+    let b = mesh.faces[f1].verts[(e1 + 1) mod 3]
+    let c = mesh.faces[f1].verts[(e1 + 2) mod 3]
+    let a2 = mesh.faces[f2].verts[e2]
+    let b2 = mesh.faces[f2].verts[(e2 + 1) mod 3]
+    let d = mesh.faces[f2].verts[(e2 + 2) mod 3]
+    if a2 != b or b2 != a or c == d or c == a or c == b or d == a or d == b:
+      continue
+    let cdKey = edgeKeyU64(c, d)
+    if edgeSet.contains(cdKey):
+      continue
+    if not flipImprovesCoplanar(mesh.verts[a], mesh.verts[b], mesh.verts[c], mesh.verts[d]):
+      continue
+
+    let twBc = twin[3 * f1 + (e1 + 1) mod 3]
+    let twCa = twin[3 * f1 + (e1 + 2) mod 3]
+    let twAd = twin[3 * f2 + (e2 + 1) mod 3]
+    let twDb = twin[3 * f2 + (e2 + 2) mod 3]
+
+    mesh.faces[f1].verts = @[a, d, c]
+    mesh.faces[f2].verts = @[d, b, c]
+
+    let hAd = uint32(3 * f1)
+    let hDc = uint32(3 * f1 + 1)
+    let hCa = uint32(3 * f1 + 2)
+    let hDb = uint32(3 * f2)
+    let hBc = uint32(3 * f2 + 1)
+    let hCd = uint32(3 * f2 + 2)
+
+    twin[int(hAd)] = twAd
+    if twAd != high(uint32):
+      twin[int(twAd)] = hAd
+    twin[int(hDc)] = hCd
+    twin[int(hCd)] = hDc
+    twin[int(hCa)] = twCa
+    if twCa != high(uint32):
+      twin[int(twCa)] = hCa
+    twin[int(hDb)] = twDb
+    if twDb != high(uint32):
+      twin[int(twDb)] = hDb
+    twin[int(hBc)] = twBc
+    if twBc != high(uint32):
+      twin[int(twBc)] = hBc
+
+    edgeSet.remove(edgeKeyU64(a, b))
+    edgeSet.insert cdKey
+    inc flips
+
+    for h in [hAd, hCa, hDb, hBc]:
+      let tw = twin[int(h)]
+      if tw != high(uint32):
+        let hc = min(h, tw)
+        if not inQueue[int(hc)]:
+          inQueue[int(hc)] = true
+          queue.addLast hc
+  flips > 0
