@@ -6,8 +6,8 @@
 ## ray/triangle predicate, ray-parity inside tests, and the Generalized
 ## Winding Number fallback. The arrangement/split/repair stages follow.
 
-import std/[math, options]
-import ./[analytic, bvh4, mesh, vecmath]
+import std/[algorithm, math, options]
+import ./[analytic, bvh4, cdt, mesh, vecmath]
 
 const PlaneEps = 1e-7
 
@@ -678,3 +678,375 @@ proc emitPolyTris*(
     pts.delete(bestI)
   if flip: emitOne(pts[0], pts[2], pts[1])
   else: emitOne(pts[0], pts[1], pts[2])
+
+# ---------------------------------------------------------------------------
+# Arrangement split stage
+# ---------------------------------------------------------------------------
+
+## Intern a tag set (plus an optional extra tag) into a deduplicated table.
+func internTags*(
+    tags: seq[Tag], extraTag: Option[string], tagTable: var seq[seq[Tag]]): uint32 =
+  if extraTag.isNone:
+    for pos, existing in tagTable:
+      if existing == tags:
+        return uint32(pos)
+    let id = uint32(tagTable.len)
+    tagTable.add tags
+    return id
+  let et = extraTag.get
+  var hasEt = false
+  for x in tags:
+    if x == et:
+      hasEt = true
+      break
+  if hasEt:
+    for pos, existing in tagTable:
+      if existing == tags:
+        return uint32(pos)
+    let id = uint32(tagTable.len)
+    tagTable.add tags
+    return id
+  var full = tags
+  full.add et
+  for pos, existing in tagTable:
+    if existing == full:
+      return uint32(pos)
+  let id = uint32(tagTable.len)
+  tagTable.add full
+  id
+
+## Where triangle `v` meets a plane (signed distances `d`), as the extent along
+## a line: `(lo, loRef, hi, hiRef)` with params `t = dir . p` from projections `pv`.
+## A ref is a vertex (`0..3`) or an edge crossing (`3 + edge`).
+func planeMeetExtent*(d: array[3, float], pv: array[3, float]): Option[(float, uint8, float, uint8)] =
+  var lo = (Inf, 0'u8)
+  var hi = (NegInf, 0'u8)
+  for i in 0..<3:
+    if abs(d[i]) <= PlaneEps:
+      if pv[i] < lo[0]:
+        lo = (pv[i], uint8(i))
+      if pv[i] > hi[0]:
+        hi = (pv[i], uint8(i))
+    let j = (i + 1) mod 3
+    let (di, dj) = (d[i], d[j])
+    if (di > PlaneEps and dj < -PlaneEps) or (di < -PlaneEps and dj > PlaneEps):
+      let t = pv[i] + (pv[j] - pv[i]) * (di / (di - dj))
+      if t < lo[0]:
+        lo = (t, uint8(3 + i))
+      if t > hi[0]:
+        hi = (t, uint8(3 + i))
+  if lo[0] <= hi[0]: some((lo[0], lo[1], hi[0], hi[1])) else: none((float, uint8, float, uint8))
+
+## The 3D point behind a `planeMeetExtent` ref, interpolated from the edge's
+## lexicographically smaller end for bit-identical shared points.
+func planeMeetPoint*(v: array[3, Vec3], d: array[3, float], r: uint8): Vec3 =
+  if r < 3:
+    return v[int(r)]
+  let i = int(r) - 3
+  let j = (i + 1) mod 3
+  var p: Vec3
+  var q: Vec3
+  var dp: float
+  var dq: float
+  if (v[i].x, v[i].y, v[i].z) <= (v[j].x, v[j].y, v[j].z):
+    (p, q, dp, dq) = (v[i], v[j], d[i], d[j])
+  else:
+    (p, q, dp, dq) = (v[j], v[i], d[j], d[i])
+  p.lerp(q, clamp(dp / (dp - dq), 0.0, 1.0))
+
+## Point-merge distance of the arrangement split (the boolean's weld distance).
+const ArrMerge = 1e-6
+## Distance at which a point counts as lying on a line.
+const ArrOnLine = 1e-9
+## Most points one triangle's arrangement may hold before the plane splitter takes over.
+const ArrMaxPoints = 192
+## Sine of the smallest angle between crossing planes the exact split handles.
+const ArrMinSin = 0.05
+
+func allGt(d: array[3, float], eps: float): bool =
+  d[0] > eps and d[1] > eps and d[2] > eps
+
+func allLt(d: array[3, float], eps: float): bool =
+  d[0] < -eps and d[1] < -eps and d[2] < -eps
+
+## Intersection segments of `t` with candidate triangles `cands` of the other
+## operand, plus overlapping coplanar candidate indices. False when a crossing
+## is outside what the exact split proves.
+func arrangementSegments*(
+    t: Tri,
+    cands: openArray[uint32],
+    otherTris: seq[Tri],
+    segs: var seq[(Vec3, Vec3)],
+    coplanarCands: var seq[uint32],
+): bool =
+  segs.setLen(0)
+  coplanarCands.setLen(0)
+  for ci in cands:
+    let tb = otherTris[int(ci)]
+    let d = [
+      t.normal.dot(tb.v[0]) - t.w,
+      t.normal.dot(tb.v[1]) - t.w,
+      t.normal.dot(tb.v[2]) - t.w,
+    ]
+    if allGt(d, PlaneEps) or allLt(d, PlaneEps):
+      continue
+    if abs(t.normal.dot(tb.normal)) > 1.0 - 1e-6:
+      if abs(d[0]) > PlaneEps or abs(d[1]) > PlaneEps or abs(d[2]) > PlaneEps:
+        return false
+      if coplanarTrisOverlap(t, tb):
+        coplanarCands.add ci
+      continue
+    let e = [
+      tb.normal.dot(t.v[0]) - tb.w,
+      tb.normal.dot(t.v[1]) - tb.w,
+      tb.normal.dot(t.v[2]) - tb.w,
+    ]
+    if allGt(e, PlaneEps) or allLt(e, PlaneEps):
+      continue
+    let dirRaw = t.normal.cross(tb.normal)
+    let dl = dirRaw.len()
+    if dl < ArrMinSin:
+      # Planes meeting at a grazing angle: the meeting line is ill-conditioned.
+      return false
+    let dir = dirRaw / dl
+    let aExt = planeMeetExtent(e, [dir.dot(t.v[0]), dir.dot(t.v[1]), dir.dot(t.v[2])])
+    if aExt.isNone:
+      continue
+    let bExt = planeMeetExtent(d, [dir.dot(tb.v[0]), dir.dot(tb.v[1]), dir.dot(tb.v[2])])
+    if bExt.isNone:
+      continue
+    let (alo, alr, ahi, ahr) = aExt.get
+    let (blo, blr, bhi, bhr) = bExt.get
+    let loT = fmax(alo, blo)
+    let hiT = fmin(ahi, bhi)
+    if hiT - loT <= 1e-12:
+      continue
+    if hiT - loT <= 0.5 * ArrMerge:
+      return false
+    let loP = if alo >= blo: planeMeetPoint(t.v, e, alr) else: planeMeetPoint(tb.v, d, blr)
+    let hiP = if ahi <= bhi: planeMeetPoint(t.v, e, ahr) else: planeMeetPoint(tb.v, d, bhr)
+    if (hiP - loP).len() <= ArrMerge:
+      return false
+    segs.add((loP, hiP))
+  true
+
+## Constrained triangulation of `t` with segments `segs` and extra boundary
+## points `steiner`, writing the triangulation and 3D positions into `scratch`.
+proc arrangementCdt*(
+    t: Tri,
+    segs: seq[(Vec3, Vec3)],
+    steiner: seq[Vec3],
+    scratch: var CdtScratch,
+): bool =
+  # 2D frame: drop the dominant normal axis, mirrored so `t` stays counter-clockwise.
+  let n = t.normal
+  var ax, ay: int
+  var sgn: float
+  if abs(n.x) >= abs(n.y) and abs(n.x) >= abs(n.z):
+    (ax, ay, sgn) = (1, 2, n.x)
+  elif abs(n.y) >= abs(n.z):
+    (ax, ay, sgn) = (2, 0, n.y)
+  else:
+    (ax, ay, sgn) = (0, 1, n.z)
+  let comp = proc(p: Vec3, k: int): float =
+    case k
+    of 0: p.x
+    of 1: p.y
+    else: p.z
+  let to2 = proc(p: Vec3): array[2, float] =
+    let u = comp(p, ax)
+    [if sgn < 0.0: -u else: u, comp(p, ay)]
+  let e0 = t.v[1] - t.v[0]
+  let e1 = t.v[2] - t.v[1]
+  let e2 = t.v[0] - t.v[2]
+  let l0 = e0.len()
+  let l1 = e1.len()
+  let l2 = e2.len()
+  let maxEdge = fmax(fmax(l0, l1), l2)
+  if maxEdge < 1e-5:
+    return false
+  if not scratch.cdt.reset([to2(t.v[0]), to2(t.v[1]), to2(t.v[2])], ArrOnLine):
+    return false
+  scratch.pts3.setLen(0)
+  for x in t.v:
+    scratch.pts3.add x
+  # Inserted points, merged within the weld distance, with their CDT index.
+  var ends: seq[(Vec3, uint32)] = @[]
+  for k, v in t.v:
+    ends.add((v, uint32(k)))
+  let edges = [
+    (t.v[0], e0, 1.0 / fmax(l0, 1e-300)),
+    (t.v[1], e1, 1.0 / fmax(l1, 1e-300)),
+    (t.v[2], e2, 1.0 / fmax(l2, 1e-300)),
+  ]
+  let onLineSq = ArrOnLine * ArrOnLine
+  let isInterior = proc(p: Vec3): bool =
+    for (a, ab, invLen) in edges:
+      let cSq = (p - a).cross(ab).lenSq()
+      if not (cSq * (invLen * invLen) > onLineSq):
+        return false
+    true
+  # Boundary points go in before interior ones (fewer flips).
+  # slot == 0 is a steiner point; slot > 0 writes the resolved vertex ID into segIdx[slot - 1].
+  var order: seq[(bool, uint32, Vec3)] = @[]
+  for p in steiner:
+    order.add((false, 0'u32, p))
+  for si, seg in segs:
+    let base = uint32(2 * si + 1)
+    order.add((isInterior(seg[0]), base, seg[0]))
+    order.add((isInterior(seg[1]), base + 1, seg[1]))
+  order.sort(proc(a, b: (bool, uint32, Vec3)): int = cmp(a[0], b[0]))
+  var segIdx = newSeq[uint32](segs.len * 2)
+  for x in mitems(segIdx):
+    x = high(uint32)
+  let mergeSq = ArrMerge * ArrMerge
+  for item in order:
+    let (_, slot, p) = item
+    var existing = -1
+    for j, endItem in ends:
+      if (endItem[0] - p).lenSq() <= mergeSq:
+        existing = j
+        break
+    if existing >= 0:
+      if slot > 0:
+        segIdx[int(slot) - 1] = ends[existing][1]
+      continue
+    if scratch.cdt.p.len >= ArrMaxPoints:
+      return false
+    let viOpt = scratch.cdt.insert(to2(p))
+    if viOpt.isNone:
+      return false
+    let vi = viOpt.get
+    if int(vi) == scratch.pts3.len:
+      scratch.pts3.add p
+    elif int(vi) > scratch.pts3.len:
+      return false
+    ends.add((p, vi))
+    if slot > 0:
+      segIdx[int(slot) - 1] = vi
+  for si in 0..<segs.len:
+    let a = segIdx[2 * si]
+    let b = segIdx[2 * si + 1]
+    if a == high(uint32) or b == high(uint32):
+      return false
+    if a != b and not scratch.constrain(a, b):
+      return false
+  let nt = scratch.cdt.t.len
+  var areaSum = 0.0
+  for ti in 0..<nt:
+    let a2 = scratch.cdt.area2(ti)
+    if a2 <= 0.0 or a2.isNaN:
+      return false
+    areaSum += a2
+  let total = scratch.cdt.area2OfCorners()
+  let err = abs(areaSum - total)
+  if err > 1e-9 * abs(total) or err.isNaN:
+    return false
+  # Intersection curves end only on t's boundary: an interior vertex with an
+  # odd number of constraint edges is a dangling curve.
+  scratch.deg.setLen(0)
+  scratch.deg.setLen(scratch.cdt.p.len)
+  for ti in 0..<nt:
+    let fx = scratch.cdt.fixed[ti]
+    let tri = scratch.cdt.t[ti]
+    for k in 0..<3:
+      if fx[k]:
+        inc scratch.deg[int(tri[(k + 1) mod 3])]
+        inc scratch.deg[int(tri[(k + 2) mod 3])]
+  for vi in 3..<scratch.deg.len:
+    let dg = scratch.deg[vi]
+    # Each interior constraint edge was counted from both sides.
+    if ((dg div 2) mod 2) == 1 and isInterior(scratch.pts3[vi]):
+      return false
+  true
+
+## Emit one triangle with provenance, flipping winding and surface sense.
+func pushOutTri*(meta: TriMeta, v: array[3, Vec3], flip: bool, outp: var seq[OutTri]) =
+  let vv = if flip: [v[0], v[2], v[1]] else: v
+  let surface =
+    if flip and meta.surface.isSome: some(meta.surface.get.flipped())
+    else: meta.surface
+  outp.add(OutTri(
+    v: vv, tagIdx: meta.tagIdx, lineage: meta.lineage, matId: meta.matId, surface: surface))
+
+## Emit `t` whole (no cut), split at its `steiner` edge points when there are any.
+proc emitWholeTri*(
+    t: Tri,
+    meta: TriMeta,
+    steiner: seq[Vec3],
+    flip: bool,
+    outp: var seq[OutTri],
+    cdtScratch: var CdtScratch,
+) =
+  if steiner.len > 0 and arrangementCdt(t, @[], steiner, cdtScratch):
+    for tri in cdtScratch.cdt.t:
+      pushOutTri(meta, [
+        cdtScratch.pts3[int(tri[0])],
+        cdtScratch.pts3[int(tri[1])],
+        cdtScratch.pts3[int(tri[2])],
+      ], flip, outp)
+    return
+  pushOutTri(meta, t.v, flip, outp)
+
+## Split `t` exactly along its intersection segments with `other`, classify
+## each region once, and emit kept triangles. Returns false (emitting nothing)
+## when the input is outside what the exact split proves.
+proc splitTriArrangement*(
+    t: Tri,
+    tm: TriMeta,
+    cands: openArray[uint32],
+    otherTris: seq[Tri],
+    otherBvh: var TriBvh,
+    op: BoolOp,
+    isA: bool,
+    steiner: seq[Vec3],
+    outTris: var seq[OutTri],
+    segs: var seq[(Vec3, Vec3)],
+    coplanarCands: var seq[uint32],
+    cdtScratch: var CdtScratch,
+): bool =
+  if not arrangementSegments(t, cands, otherTris, segs, coplanarCands):
+    return false
+  if segs.len == 0:
+    let tc = t.centroid()
+    let loc = classifyPointVsMesh(tc, t.normal, otherTris, otherBvh, coplanarCands)
+    if coplanarCands.len > 0:
+      for v in t.v:
+        let p = tc.lerp(v, 0.9)
+        if classifyPointVsMesh(p, t.normal, otherTris, otherBvh, coplanarCands) != loc:
+          return false
+    let flip = keepDecision(op, isA, loc)
+    if flip.isSome:
+      emitWholeTri(t, tm, steiner, flip.get, outTris, cdtScratch)
+    return true
+  if not arrangementCdt(t, segs, steiner, cdtScratch):
+    return false
+  let nt = cdtScratch.cdt.t.len
+  let nRegions = cdtScratch.computeRegions()
+  cdtScratch.rep.setLen(0)
+  cdtScratch.rep.setLen(nRegions)
+  for i in 0..<nRegions:
+    cdtScratch.rep[i] = (-1.0, 0)
+  for ti in 0..<nt:
+    let a2 = cdtScratch.cdt.area2(ti)
+    let ri = int(cdtScratch.label[ti])
+    if a2 > cdtScratch.rep[ri][0]:
+      cdtScratch.rep[ri] = (a2, ti)
+  cdtScratch.keep.setLen(0)
+  for rIdx in 0..<nRegions:
+    let ti = cdtScratch.rep[rIdx][1]
+    let tri = cdtScratch.cdt.t[ti]
+    let c = (cdtScratch.pts3[int(tri[0])] + cdtScratch.pts3[int(tri[1])] +
+      cdtScratch.pts3[int(tri[2])]) * (1.0 / 3.0)
+    cdtScratch.keep.add keepDecision(
+      op, isA, classifyPointVsMesh(c, t.normal, otherTris, otherBvh, coplanarCands))
+  for ti in 0..<nt:
+    let decision = cdtScratch.keep[int(cdtScratch.label[ti])]
+    if decision.isSome:
+      let tri = cdtScratch.cdt.t[ti]
+      pushOutTri(tm, [
+        cdtScratch.pts3[int(tri[0])],
+        cdtScratch.pts3[int(tri[1])],
+        cdtScratch.pts3[int(tri[2])],
+      ], decision.get, outTris)
+  true

@@ -1,5 +1,5 @@
 import std/[math, options, unittest]
-import builderbadger/core/[boolean, mesh, primitives, vecmath]
+import builderbadger/core/[boolean, cdt, mesh, primitives, vecmath]
 
 proc trisOf(m: PolyMesh): seq[Tri] =
   for fi in 0..<m.faces.len:
@@ -186,3 +186,85 @@ suite "boolean plane splitting":
     for (p, _) in scratchA:
       total += polyArea(p)
     check abs(total - 2.0) < 1e-12
+
+suite "boolean arrangement":
+  test "plane meet extent and point":
+    let v = [vec3(0, 0, 0), vec3(1, 0, 0), vec3(0, 1, 0)]
+    let d = [-0.5, 0.5, -0.5]
+    let pv = [0.0, 0.0, 1.0]
+    let ext = planeMeetExtent(d, pv)
+    check ext.isSome
+    check ext.get[0] == 0.0
+    check ext.get[1] == 3'u8
+    check ext.get[2] == 0.5
+    check ext.get[3] == 4'u8
+    check planeMeetPoint(v, d, 3) == vec3(0.5, 0, 0)
+    check planeMeetPoint(v, d, 4) == vec3(0.5, 0.5, 0)
+    check planeMeetPoint(v, d, 1) == vec3(1, 0, 0)
+
+  test "intern tags":
+    var table: seq[seq[Tag]] = @[]
+    let t1 = internTags(@["top"], none(string), table)
+    let t2 = internTags(@["top"], none(string), table)
+    check t1 == 0'u32
+    check t2 == 0'u32
+    let t3 = internTags(@["top"], some("bevel"), table)
+    check t3 == 1'u32
+    check table[1] == @["top", "bevel"]
+    let t4 = internTags(@["top", "bevel"], some("bevel"), table)
+    check t4 == 1'u32
+
+  test "arrangement segments":
+    let ta = fromVerts(vec3(0, 0, 0), vec3(2, 0, 0), vec3(0, 2, 0)).get
+    let tb = fromVerts(vec3(0.5, -1, -1), vec3(0.5, 1, -1), vec3(0.5, 0, 1)).get
+    var segs: seq[(Vec3, Vec3)] = @[]
+    var coplanar: seq[uint32] = @[]
+    check arrangementSegments(ta, [0'u32], @[tb], segs, coplanar)
+    check segs.len == 1
+    check coplanar.len == 0
+
+    # Coplanar overlap is reported instead of a segment.
+    let tc = fromVerts(vec3(0.5, 0.5, 0), vec3(1.5, 0.5, 0), vec3(0.5, 1.5, 0)).get
+    segs.setLen(0)
+    coplanar.setLen(0)
+    check arrangementSegments(ta, [0'u32], @[tc], segs, coplanar)
+    check segs.len == 0
+    check coplanar == @[0'u32]
+
+    # Nearly parallel planes meeting at a grazing angle: cannot prove.
+    let td = fromVerts(vec3(1, 0, 0), vec3(0, 1, 0), vec3(0.2, 0.2, 0.002)).get
+    segs.setLen(0)
+    coplanar.setLen(0)
+    check not arrangementSegments(ta, [0'u32], @[td], segs, coplanar)
+
+  test "arrangement cdt":
+    let ta = fromVerts(vec3(0, 0, 0), vec3(2, 0, 0), vec3(0, 2, 0)).get
+    var scratch = CdtScratch.withCapacity(16, 16)
+    check arrangementCdt(ta, @[], @[], scratch)
+    # A chord between two boundary points is recoverable.
+    check arrangementCdt(ta, @[(vec3(1, 0, 0), vec3(0, 1, 0))], @[], scratch)
+    # A segment with both ends strictly inside is a dangling curve.
+    check not arrangementCdt(ta, @[(vec3(0.2, 0.2, 0), vec3(0.5, 0.2, 0))], @[], scratch)
+
+  test "split tri arrangement":
+    let ta = fromVerts(vec3(0, 0, 0), vec3(2, 0, 0), vec3(0, 2, 0)).get
+    let meta = TriMeta(tagIdx: 0, matId: 0, surface: none(SurfaceRef), lineage: 7)
+    var segs: seq[(Vec3, Vec3)] = @[]
+    var coplanar: seq[uint32] = @[]
+    var outTris: seq[OutTri] = @[]
+    var scratch = CdtScratch.withCapacity(16, 16)
+
+    # No interaction: classified outside and kept for union on side A.
+    var emptyBvh = build(@[])
+    check splitTriArrangement(ta, meta, [], @[], emptyBvh, boUnion, true, @[], outTris,
+      segs, coplanar, scratch)
+    check outTris.len == 1
+
+    # Crossing triangle whose intersection chord ends on two ta edges:
+    # the exact split produces regions.
+    let tb = fromVerts(vec3(0.5, -1, -1), vec3(0.5, 4, -1), vec3(0.5, 0, 1)).get
+    var bvh = build(@[tb])
+    outTris.setLen(0)
+    check splitTriArrangement(ta, meta, [0'u32], @[tb], bvh, boUnion, true, @[], outTris,
+      segs, coplanar, scratch)
+    check outTris.len >= 1
