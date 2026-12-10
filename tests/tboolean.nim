@@ -883,3 +883,49 @@ suite "boolean micro hole sealing":
     check changed
     check m.faces.len == 6
     check m.faces[^1].verts.len == 3
+
+suite "boolean coplanar sliver unfolding":
+  test "unfolds a folded coplanar pair":
+    var m = newPolyMesh()
+    discard m.addVert(vec3(0, 0, 0)) # a
+    discard m.addVert(vec3(1, 0, 0)) # b
+    discard m.addVert(vec3(0.5, 2, 0)) # c
+    discard m.addVert(vec3(0.6, 1, 0)) # d
+    discard m.addFace(@[0, 1, 2], 0, none(string)) # a, b, c (+Z)
+    discard m.addFace(@[1, 0, 3], 0, none(string)) # b, a, d (-Z)
+    # Pad past the nf < 4 early return with disjoint triangles.
+    discard m.addVert(vec3(10, 0, 0))
+    discard m.addVert(vec3(11, 0, 0))
+    discard m.addVert(vec3(10, 1, 0))
+    discard m.addFace(@[4, 5, 6], 0, none(string))
+    discard m.addVert(vec3(20, 0, 0))
+    discard m.addVert(vec3(21, 0, 0))
+    discard m.addVert(vec3(20, 1, 0))
+    discard m.addFace(@[7, 8, 9], 0, none(string))
+    var undo: FaceVertsUndo = @[]
+    check unfoldCoplanarSlivers(m, undo, true)
+    check m.faces[0].verts == @[0, 3, 2]
+    check m.faces[1].verts == @[3, 1, 2]
+    check undo.len == 2
+    check undo[0][0] == 0
+    check undo[0][1] == @[0, 1, 2]
+
+  test "leaves a properly oriented pair alone":
+    var m = newPolyMesh()
+    discard m.addVert(vec3(0, 0, 0))
+    discard m.addVert(vec3(1, 0, 0))
+    discard m.addVert(vec3(0, 1, 0))
+    discard m.addVert(vec3(0, -1, 0))
+    discard m.addFace(@[0, 1, 2], 0, none(string))
+    discard m.addFace(@[1, 0, 3], 0, none(string))
+    discard m.addVert(vec3(10, 0, 0))
+    discard m.addVert(vec3(11, 0, 0))
+    discard m.addVert(vec3(10, 1, 0))
+    discard m.addFace(@[4, 5, 6], 0, none(string))
+    discard m.addVert(vec3(20, 0, 0))
+    discard m.addVert(vec3(21, 0, 0))
+    discard m.addVert(vec3(20, 1, 0))
+    discard m.addFace(@[7, 8, 9], 0, none(string))
+    var undo: FaceVertsUndo = @[]
+    check not unfoldCoplanarSlivers(m, undo)
+    check m.faces[0].verts == @[0, 1, 2]

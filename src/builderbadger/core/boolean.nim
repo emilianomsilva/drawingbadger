@@ -3140,3 +3140,115 @@ proc sealMicroTriHoles*(mesh: var PolyMesh, fz: Frozen): bool =
       used[i3] = true
       morphed = true
   added or morphed
+
+type
+  FaceVertsUndo* = seq[(int, seq[int])]
+
+## Unfold 180-degree folded coplanar sliver triangles across shared interior
+## manifold edges via exact zero-geometry-change edge flips. When `record` is
+## true, logs each face's original vertex list in `undo` before its first edit.
+proc unfoldCoplanarSlivers*(mesh: var PolyMesh, undo: var FaceVertsUndo, record: bool = false): bool =
+  let nf = mesh.faces.len
+  if nf < 4:
+    return false
+  var everSaved = if record: newSeq[bool](nf) else: @[]
+  var anyChanged = false
+  for passIdx in 0..<4:
+    # Sorted undirected edge -> incident face list.
+    var edgeInc: seq[(uint64, uint32, uint8)] =
+      newSeqOfCap[(uint64, uint32, uint8)](nf * 3)
+    for fi, f in mesh.faces:
+      if f.verts.len != 3:
+        continue
+      for ei in 0..<3:
+        let u = f.verts[ei]
+        let v = f.verts[(ei + 1) mod 3]
+        if u == v:
+          continue
+        let (lo, hi) = if u < v: (uint64(u), uint64(v)) else: (uint64(v), uint64(u))
+        edgeInc.add(((lo shl 32) or hi, uint32(fi), uint8(ei)))
+    sort(edgeInc)
+    let hasEdge = proc(u, v: int): bool =
+      let (lo, hi) = if u < v: (uint64(u), uint64(v)) else: (uint64(v), uint64(u))
+      let ek = (lo shl 32) or hi
+      for item in edgeInc:
+        if item[0] == ek:
+          return true
+      false
+
+    var flippedFace = newSeq[bool](nf)
+    var addedEdges: seq[uint64] = @[]
+    var flippedAny = false
+
+    var i = 0
+    while i < edgeInc.len:
+      let ek = edgeInc[i][0]
+      var j = i + 1
+      while j < edgeInc.len and edgeInc[j][0] == ek:
+        inc j
+      if j - i == 2:
+        let f1 = int(edgeInc[i][1])
+        let e1 = int(edgeInc[i][2])
+        let f2 = int(edgeInc[i + 1][1])
+        let e2 = int(edgeInc[i + 1][2])
+        if not flippedFace[f1] and not flippedFace[f2] and
+            mesh.faces[f1].matId == mesh.faces[f2].matId and
+            mesh.faces[f1].opId == mesh.faces[f2].opId:
+          let a = mesh.faces[f1].verts[e1]
+          let b = mesh.faces[f1].verts[(e1 + 1) mod 3]
+          let c = mesh.faces[f1].verts[(e1 + 2) mod 3]
+          let a2 = mesh.faces[f2].verts[e2]
+          let b2 = mesh.faces[f2].verts[(e2 + 1) mod 3]
+          let d = mesh.faces[f2].verts[(e2 + 2) mod 3]
+          # Consistently opposed half-edges: f1 has (a -> b), f2 has (b -> a).
+          if a2 == b and b2 == a and c != d and
+              mesh.faces[f1].surface == mesh.faces[f2].surface:
+            let pa = mesh.verts[a]
+            let pb = mesh.verts[b]
+            let pc = mesh.verts[c]
+            let pd = mesh.verts[d]
+            let n1 = (pb - pa).cross(pc - pa)
+            let n2 = (pa - pb).cross(pd - pb)
+            let l1 = n1.len()
+            let l2 = n2.len()
+            let isFolded = l1 > 1e-18 and l2 > 1e-18 and
+              n1.dot(n2) < -(1.0 - 1e-4) * l1 * l2
+            let isCollinearCap = (l1 > 1e-14 and l2 <= 1e-10 * l1) or
+              (l2 > 1e-14 and l1 <= 1e-10 * l2)
+            if isFolded or isCollinearCap:
+              let nTrue = if l2 >= l1: n2 / l2 else: n1 / l1
+              let planeOk = abs((pc - pa).dot(nTrue)) < 1e-6 and
+                abs((pd - pa).dot(nTrue)) < 1e-6
+              if planeOk:
+                let nt1 = (pd - pa).cross(pc - pa)
+                let nt2 = (pb - pd).cross(pc - pd)
+                let lt1 = nt1.len()
+                let lt2 = nt2.len()
+                let minA =
+                  if isFolded: 1e-12 * fmax(l1, l2)
+                  else: fmax(1e-10 * fmax(l1, l2), fmin(l1, l2) * 10.0)
+                if lt1 > minA and lt2 > minA and
+                    nt1.dot(nTrue) > lt1 * (1.0 - 1e-4) and
+                    nt2.dot(nTrue) > lt2 * (1.0 - 1e-4) and
+                    not hasEdge(c, d):
+                  let (lo, hi) = if c < d: (uint64(c), uint64(d)) else: (uint64(d), uint64(c))
+                  let newEk = (lo shl 32) or hi
+                  if newEk notin addedEdges:
+                    if record:
+                      if not everSaved[f1]:
+                        everSaved[f1] = true
+                        undo.add((f1, mesh.faces[f1].verts))
+                      if not everSaved[f2]:
+                        everSaved[f2] = true
+                        undo.add((f2, mesh.faces[f2].verts))
+                    mesh.faces[f1].verts = @[a, d, c]
+                    mesh.faces[f2].verts = @[d, b, c]
+                    flippedFace[f1] = true
+                    flippedFace[f2] = true
+                    addedEdges.add newEk
+                    flippedAny = true
+                    anyChanged = true
+      i = j
+    if not flippedAny:
+      break
+  anyChanged
