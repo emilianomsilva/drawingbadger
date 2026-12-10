@@ -3843,3 +3843,47 @@ proc assembleCleanMesh*(
     if tid < tagTable.len:
       f.tags = tagTable[tid]
   (m, bad)
+
+# ---------------------------------------------------------------------------
+# Tool perturbations
+# ---------------------------------------------------------------------------
+
+type
+  ToolPerturbation* = tuple[shift: Vec3, sc: float, rotDeg: array[3, float]]
+
+const ToolPerturbations*: array[4, ToolPerturbation] = [
+  (vec3(1.37e-5, -2.11e-5, 1.73e-5), 1.0 + 1.9e-5, [0.0, 0.0, 0.0]),
+  (vec3(-2.91e-5, 1.63e-5, -1.49e-5), 1.0 - 2.3e-5, [0.0, 0.0, 0.0]),
+  (vec3(3.13e-5, 2.71e-5, -2.29e-5), 1.0 + 3.7e-5, [0.013, -0.017, 0.011]),
+  (vec3(-4.19e-5, -3.53e-5, 2.81e-5), 1.0 - 4.1e-5, [-0.019, 0.014, -0.016]),
+]
+
+## Write `ToolPerturbations[k]` of working-space tool `b` into `bp` (same
+## topology as `b`). `toWorldScale` describes the normalization so analytic
+## surfaces (stored in world space) move with the vertices.
+proc perturbTool*(
+    b: PolyMesh, k: int, bp: var PolyMesh, toWorldScale: Option[(float, Vec3)] = none((float, Vec3))) =
+  let (shift, sc, rotDeg) = ToolPerturbations[k]
+  let c = b.aabb().center()
+  var rot: Option[array[3, array[3, float]]] = none(array[3, array[3, float]])
+  if rotDeg[0] != 0.0 or rotDeg[1] != 0.0 or rotDeg[2] != 0.0:
+    rot = some(eulerXyzDegMatrix(rotDeg[0], rotDeg[1], rotDeg[2]))
+  for i in 0..<min(bp.verts.len, b.verts.len):
+    var rel = (b.verts[i] - c) * sc
+    if rot.isSome:
+      rel = rel.mulMat3(rot.get)
+    bp.verts[i] = c + rel + shift
+  if b.surfaces.len > 0:
+    var wPivot: Vec3
+    var wShift: Vec3
+    if toWorldScale.isSome:
+      let (scale, center) = toWorldScale.get
+      wPivot = c * scale + center
+      wShift = shift * scale
+    else:
+      wPivot = c
+      wShift = shift
+    bp.surfaces.setLen(0)
+    for s in b.surfaces:
+      let t = s.similarityTransformed(wPivot, sc, rot, wShift)
+      bp.surfaces.add(if t.isSome: t.get else: s)

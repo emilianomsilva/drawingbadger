@@ -328,3 +328,19 @@ func scaled*(surf: AnalyticSurface, s: Vec3): Option[AnalyticSurface] =
       torusMajorRadius: surf.torusMajorRadius * ax,
       torusMinorRadius: surf.torusMinorRadius * ax,
     ))
+
+## Apply a similarity transform around `pivot`: `p' = pivot + R * ((p - pivot) * sc) + shift`.
+func similarityTransformed*(
+    s: AnalyticSurface,
+    pivot: Vec3,
+    sc: float,
+    rot: Option[array[3, array[3, float]]],
+    shift: Vec3,
+): Option[AnalyticSurface] =
+  let scaled = s.translated(-pivot).scaled(vec3(sc, sc, sc))
+  if scaled.isNone:
+    return none(AnalyticSurface)
+  var t = scaled.get
+  if rot.isSome:
+    t = t.rotatedMat3(rot.get)
+  some(t.translated(pivot + shift))

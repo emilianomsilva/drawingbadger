@@ -1,5 +1,5 @@
 import std/[algorithm, math, options, unittest]
-import builderbadger/core/[boolean, cdt, mesh, primitives, vecmath]
+import builderbadger/core/[analytic, boolean, cdt, mesh, primitives, vecmath]
 
 proc trisOf(m: PolyMesh): seq[Tri] =
   for fi in 0..<m.faces.len:
@@ -1100,3 +1100,25 @@ suite "boolean assembly":
     let (m, bad) = assembleCleanMesh(outTris, @[], 0'u32, noFrozen())
     check bad > 0
     check m.faces.len == 1
+
+suite "boolean tool perturbation":
+  test "similarity transform of an analytic plane":
+    let p = plane(vec3(0, 0, 1), Vec3Z)
+    let t = p.similarityTransformed(vec3(0, 0, 0), 2.0, none(array[3, array[3, float]]),
+      vec3(1, 0, 0))
+    check t.isSome
+    check t.get.planeOrigin == vec3(1, 0, 2)
+    check t.get.planeNormal == Vec3Z
+
+  test "perturbs vertices and surfaces together":
+    let b = makeBox(1.0, 1.0, 1.0, 0)
+    var bp = b
+    perturbTool(b, 0, bp)
+    let c = bp.aabb().center()
+    check abs(c.x - 1.37e-5) < 1e-12
+    check abs(c.y + 2.11e-5) < 1e-12
+    check abs(c.z - 1.73e-5) < 1e-12
+    let sz = bp.aabb().size()
+    check abs(sz.x - (1.0 + 1.9e-5)) < 1e-12
+    check bp.surfaces.len == b.surfaces.len
+    check bp.surfaces[0].planeOrigin != b.surfaces[0].planeOrigin

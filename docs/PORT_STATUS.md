@@ -9,7 +9,7 @@ Module-by-module map from `references/sculta-main/` to `src/`. Status values:
 |---|---|---|
 | `math.rs` | `core/vecmath.nim` | done |
 | `units.rs` | `core/units.nim` | done |
-| `analytic.rs` | `core/analytic.nim` | partial: types, constructors, translate/rotate/scale |
+| `analytic.rs` | `core/analytic.nim` | partial: types, constructors, translate/rotate/scale/similarity |
 | `mesh.rs` | `core/mesh.nim` | done: types, queries, normals, triangulation, transforms, weld |
 | `mesh/weld_tests.rs` | `tests/tweld.nim` | done: 18 differential tests |
 | `invariants.rs` | `core/invariants.nim` | done: invariant pass + lint types |
