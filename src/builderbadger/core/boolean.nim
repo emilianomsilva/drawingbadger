@@ -2946,3 +2946,45 @@ proc pruneFoldedFlaps*(mesh: var PolyMesh, fz: Frozen) =
       if not toRemove.contains(idx):
         kept.add f
     mesh.faces = kept
+
+## Flip isolated triangles whose three edges are all paired same-direction
+## (a face with reversed winding in an otherwise oriented mesh).
+proc fixIsolatedFlippedFaces*(mesh: var PolyMesh) =
+  let nf = mesh.faces.len
+  if nf < 4:
+    return
+  var halfEdges: seq[(uint64, uint32, uint8)] =
+    newSeqOfCap[(uint64, uint32, uint8)](nf * 3)
+  for fi, f in mesh.faces:
+    if f.verts.len != 3:
+      continue
+    for ei in 0..<3:
+      let u = f.verts[ei]
+      let v = f.verts[(ei + 1) mod 3]
+      if u == v:
+        continue
+      if u < v:
+        halfEdges.add(((uint64(u) shl 32) or uint64(v), uint32(fi), 0'u8))
+      else:
+        halfEdges.add(((uint64(v) shl 32) or uint64(u), uint32(fi), 1'u8))
+  sort(halfEdges, proc(x, y: (uint64, uint32, uint8)): int =
+    result = cmp(x[0], y[0])
+    if result == 0:
+      result = cmp(x[1], y[1])
+  )
+  var badEdgeCnt = newSeq[uint8](nf)
+  var i = 0
+  while i < halfEdges.len:
+    let ek = halfEdges[i][0]
+    var j = i + 1
+    while j < halfEdges.len and halfEdges[j][0] == ek:
+      inc j
+    if j - i == 2 and halfEdges[i][2] == halfEdges[i + 1][2]:
+      inc badEdgeCnt[int(halfEdges[i][1])]
+      inc badEdgeCnt[int(halfEdges[i + 1][1])]
+    i = j
+  for fi, cnt in badEdgeCnt:
+    if cnt == 3 and mesh.faces[fi].verts.len == 3:
+      swap(mesh.faces[fi].verts[1], mesh.faces[fi].verts[2])
+      if mesh.faces[fi].surface.isSome:
+        mesh.faces[fi].surface = some(mesh.faces[fi].surface.get.flipped())

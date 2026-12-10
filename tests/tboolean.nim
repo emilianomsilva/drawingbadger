@@ -845,3 +845,22 @@ suite "boolean flap pruning":
     check m.faces.len == 7
     pruneFoldedFlaps(m, noFrozen())
     check m.faces.len == 7
+
+suite "boolean isolated flipped faces":
+  test "flips an isolated reversed triangle":
+    var m = tetraMesh()
+    let vol = m.signedVolume()
+    reverse(m.faces[2].verts)
+    check abs(m.signedVolume() - vol) > 1e-6
+    fixIsolatedFlippedFaces(m)
+    check abs(m.signedVolume() - vol) < 1e-12
+
+  test "leaves an oriented mesh unchanged":
+    var m = tetraMesh()
+    let before = m.faces
+    fixIsolatedFlippedFaces(m)
+    check m.faces == before
+    var cube = makeBox(1.0, 1.0, 1.0, 0)
+    let cubeBefore = cube.faces
+    fixIsolatedFlippedFaces(cube)
+    check cube.faces == cubeBefore
