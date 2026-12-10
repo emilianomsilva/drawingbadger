@@ -15,9 +15,12 @@ Foundation of the geometry core is ported and tested:
 | `sculta-core/src/math.rs` | `src/builderbadger/core/vecmath.nim` | done |
 | `sculta-core/src/units.rs` | `src/builderbadger/core/units.nim` | done |
 | `sculta-core/src/analytic.rs` | `src/builderbadger/core/analytic.nim` | partial: constructors + transforms |
-| `sculta-core/src/mesh.rs` | `src/builderbadger/core/mesh.nim` | done (material selectors pending) |
+| `sculta-core/src/mesh.rs` | `src/builderbadger/core/mesh.nim` | done |
 | `sculta-core/src/invariants.rs` | `src/builderbadger/core/invariants.nim` | done |
 | `sculta-core/src/spatial.rs` | `src/builderbadger/core/spatial.nim` | partial: contact types |
+| `sculta-core/src/selector.rs` | `src/builderbadger/core/selector.nim` | done |
+| `sculta-core/src/primitives.rs` | `src/builderbadger/core/primitives.nim` | partial: box/cone/sphere/torus |
+| `sculta-core/src/export.rs` | `src/builderbadger/core/exporters.nim` | partial: GLB/OBJ/STL |
 
 Full module map and remaining work: [`docs/PORT_STATUS.md`](docs/PORT_STATUS.md).
 

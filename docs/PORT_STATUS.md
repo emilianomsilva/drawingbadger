@@ -14,12 +14,13 @@ Module-by-module map from `references/sculta-main/` to `src/`. Status values:
 | `mesh/weld_tests.rs` | `tests/tweld.nim` | done: 18 differential tests |
 | `invariants.rs` | `core/invariants.nim` | done: invariant pass + lint types |
 | `spatial.rs` | `core/spatial.nim` | partial: `ContactKind`, `PartContact` |
-| `selector.rs` | — | pending |
-| `primitives.rs` | — | pending |
+| `selector.rs` | `core/selector.nim` | done |
+| `primitives.rs` | `core/primitives.nim` | partial: box, cone/cylinder, sphere, torus |
 | `boolean.rs` | — | pending |
 | `bvh4.rs`, `cdt.rs`, `simd.rs` | — | pending |
 | `scene.rs` | — | pending |
-| `export.rs`, `export_opts.rs` | — | pending |
+| `export.rs` | `core/exporters.nim` | partial: GLB, OBJ, binary STL |
+| `export_opts.rs` | — | pending |
 | `import.rs` | — | pending |
 | `render.rs` | — | pending |
 | `uv.rs`, `uv_policy.rs`, `deform.rs`, `remesh.rs`, `curves.rs` | — | pending |
@@ -44,6 +45,7 @@ Module-by-module map from `references/sculta-main/` to `src/`. Status values:
 
 ## Verification
 
-- `nimble test`: 40 tests (vecmath, units, weld differential, invariants).
+- `nimble test`: 62 tests (vecmath, units, weld differential, invariants, selectors,
+  primitives, exporters).
 - `tools/parity.nim`: 31 corpus scripts, self-parity against the Rust binary
   passes. Wire the Nim CLI in as `--candidate` as it comes online.
