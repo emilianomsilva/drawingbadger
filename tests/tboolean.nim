@@ -1061,3 +1061,42 @@ suite "boolean seam micro-edge repair":
       if 4 in f.verts: seen4 = true
     check seen3
     check seen4
+
+suite "boolean assembly":
+  test "assembles a box from emitted triangles":
+    let box = makeBox(1.0, 1.0, 1.0, 0)
+    var outTris: seq[OutTri] = @[]
+    for fi in 0..<box.faces.len:
+      let f = box.faces[fi]
+      for tri in box.triangulateFace(fi):
+        outTris.add OutTri(
+          v: [box.verts[tri[0]], box.verts[tri[1]], box.verts[tri[2]]],
+          tagIdx: 0,
+          lineage: f.lineage,
+          matId: f.matId,
+          surface: f.surface,
+        )
+    let tagTable = @[@["top"]]
+    let (m, bad) = assembleCleanMesh(outTris, tagTable, 42'u32, noFrozen())
+    check bad == 0
+    check m.faces.len == 12
+    check abs(m.signedVolume() - 1.0) < 1e-9
+    for f in m.faces:
+      check f.opId == 42'u32
+      check f.tags == @["top"]
+
+  test "opposing duplicates cancel":
+    let outTris = @[
+      OutTri(v: [vec3(0, 0, 0), vec3(1, 0, 0), vec3(0, 1, 0)], lineage: 1),
+      OutTri(v: [vec3(0, 0, 0), vec3(0, 1, 0), vec3(1, 0, 0)], lineage: 2),
+    ]
+    let (m, _) = assembleCleanMesh(outTris, @[], 0'u32, noFrozen())
+    check m.faces.len == 0
+
+  test "an open triangle keeps a positive bad count":
+    let outTris = @[
+      OutTri(v: [vec3(0, 0, 0), vec3(1, 0, 0), vec3(0, 1, 0)], lineage: 1),
+    ]
+    let (m, bad) = assembleCleanMesh(outTris, @[], 0'u32, noFrozen())
+    check bad > 0
+    check m.faces.len == 1

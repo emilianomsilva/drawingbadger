@@ -3751,3 +3751,95 @@ proc repairSeamMicroEdges*(mesh: var PolyMesh, fz: Frozen) =
     elif snapTol > 1e-5 and snapTol <= 2e-5:
       eliminateTJunctions(mesh, snapTol, fz)
       mesh.cancelOpposingAndDupTris()
+
+# ---------------------------------------------------------------------------
+# Assembly
+# ---------------------------------------------------------------------------
+
+## Assemble emitted triangles into a clean mesh: exact vertex pre-collapse,
+## weld, cancellation, and the repair ladder. Returns the mesh and the final
+## bad-edge count.
+proc assembleCleanMesh*(
+    outTris: seq[OutTri],
+    tagTable: seq[seq[Tag]],
+    opId: uint32,
+    fz: Frozen,
+): (PolyMesh, int) =
+  var m = newPolyMesh()
+  # Pre-collapse bit-identical vertex positions as triangles are unpacked.
+  let cap = nextPow2Local(outTris.len * 2)
+  let mask = cap - 1
+  var exactSlots = newSeq[uint32](cap)
+  for x in mitems(exactSlots):
+    x = high(uint32)
+  let hashBits = proc(k: array[3, uint64]): int =
+    var h = k[0] * 0x9E37_79B9_7F4A_7C15'u64 xor
+      rotateLeftBits(k[1], 21) * 0xBF58_476D_1CE4_E5B9'u64 xor
+      rotateLeftBits(k[2], 42) * 0x94D0_49BB_1331_11EB'u64
+    h = h xor (h shr 32)
+    int(h and uint64(mask))
+  let internVert = proc(p: Vec3, verts: var seq[Vec3]): int =
+    let key = frozenKey(p)
+    var slot = hashBits(key)
+    while true:
+      let entry = exactSlots[slot]
+      if entry == high(uint32):
+        let id = verts.len
+        verts.add p
+        exactSlots[slot] = uint32(id)
+        return id
+      let idx = int(entry)
+      if frozenKey(verts[idx]) == key:
+        return idx
+      slot = (slot + 1) and mask
+
+  # Stash the tag index in opId until tags are materialized once at the end.
+  for ot in outTris:
+    let i0 = internVert(ot.v[0], m.verts)
+    let i1 = internVert(ot.v[1], m.verts)
+    let i2 = internVert(ot.v[2], m.verts)
+    if i0 == i1 or i1 == i2 or i0 == i2:
+      continue
+    var f = newFace(@[i0, i1, i2], ot.lineage, ot.tagIdx)
+    f.matId = ot.matId
+    f.surface = ot.surface
+    m.faces.add f
+
+  m.weldAndClean(1e-6)
+  m.cancelOpposingAndDupTris()
+  var bad = m.countBadOrUnorientedEdges(fz)
+  if bad > 0:
+    m.eliminateTJunctions(1e-5, fz)
+    m.cancelOpposingAndDupTris()
+    bad = m.countBadOrUnorientedEdges(fz)
+    if bad > 0:
+      m.repairSeamMicroEdges(fz)
+      m.pruneFoldedFlaps(fz)
+      m.compactUnusedVerts()
+      bad = m.countBadOrUnorientedEdges(fz)
+      if bad > 0 and bad <= 24 and m.sealMicroTriHoles(fz):
+        bad = m.countBadOrUnorientedEdges(fz)
+      if bad > 0 and m.countBadEdges(fz) == 0:
+        m.fixIsolatedFlippedFaces()
+        bad = m.countBadOrUnorientedEdges(fz)
+  if bad == 0 and m.faces.len > 12:
+    var undo: FaceVertsUndo = @[]
+    if m.unfoldCoplanarSlivers(undo, true) and m.countBadOrUnorientedEdges(fz) > 0:
+      for (fi, verts) in undo:
+        m.faces[fi].verts = verts
+  if bad == 0 and m.faces.len > 24:
+    let saved = m
+    var changed = m.simplifyCoplanarMesh(fz)
+    var undo: FaceVertsUndo = @[]
+    changed = changed or m.unfoldCoplanarSlivers(undo)
+    if fz.keys.len > 0:
+      # Localized rebuilds only: whole-mesh booleans keep their triangulation.
+      changed = changed or m.delaunayFlipCoplanar()
+    if changed and m.countBadOrUnorientedEdges(fz) > 0:
+      m = saved
+  for f in mitems(m.faces):
+    let tid = int(f.opId)
+    f.opId = opId
+    if tid < tagTable.len:
+      f.tags = tagTable[tid]
+  (m, bad)
