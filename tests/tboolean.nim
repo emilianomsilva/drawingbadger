@@ -434,3 +434,34 @@ suite "boolean operand preparation":
     check p.trisA.len == 4
     check p.frozen.keys.len == 1
     check p.isLocal
+
+suite "boolean local patch selection":
+  test "rejects small A and empty B":
+    let smallA = makeBox(1.0, 1.0, 1.0, 0)
+    let b = makeBox(0.2, 0.2, 0.2, 0)
+    check selectLocalPatch(smallA, b, identityNormFrame(), false).isNone
+    let bigA = makeSphere(1.0, 32, 16, 0)
+    check selectLocalPatch(bigA, newPolyMesh(), identityNormFrame(), false).isNone
+
+  test "rejects B covering most of A":
+    let a = makeSphere(1.0, 32, 16, 0)
+    let b = makeBox(3.0, 3.0, 3.0, 0)
+    check selectLocalPatch(a, b, identityNormFrame(), false).isNone
+
+  test "selects a patch around B":
+    let a = makeSphere(1.0, 32, 16, 0)
+    var b = makeBox(0.4, 0.4, 0.4, 0)
+    b.translate(vec3(0, 0, 1.0))
+    let lp = selectLocalPatch(a, b, identityNormFrame(), false)
+    check lp.isSome
+    let patch = lp.get
+    check patch.patch.len > 0
+    check patch.patch.len + patch.keep.len == a.faces.len
+    check patch.patch.len * 2 <= a.faces.len
+    check patch.seamKeys.len > 0
+    check patch.classify.len <= patch.keep.len
+    check patch.aBounds.isValid
+    # wide selection can only grow the patch
+    let wide = selectLocalPatch(a, b, identityNormFrame(), true)
+    check wide.isSome
+    check wide.get.patch.len >= patch.patch.len

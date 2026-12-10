@@ -1507,3 +1507,309 @@ proc withFaces*(
 
 func isLocal*(p: PreparedCsgA): bool =
   p.nSrcA < p.trisA.len or p.frozen.keys.len > 0
+
+# ---------------------------------------------------------------------------
+# Local patch selection
+# ---------------------------------------------------------------------------
+
+## Smallest operand A worth localizing.
+const LocalMinAFaces = 64
+## Clearance between B and any untouched face of A.
+const LocalWindowPad = 2e-3
+## Distinct windows tested per face before falling back to one window around all of B.
+const LocalMaxWindows = 64
+
+func sortedContainsU64(s: seq[uint64], x: uint64): bool =
+  var lo = 0
+  var hi = s.len - 1
+  while lo <= hi:
+    let mid = (lo + hi) div 2
+    if s[mid] == x: return true
+    if s[mid] < x: lo = mid + 1
+    else: hi = mid - 1
+  false
+
+func sortedContainsKey(s: seq[(array[3, uint64], int)], k: array[3, uint64]): bool =
+  var lo = 0
+  var hi = s.len - 1
+  while lo <= hi:
+    let mid = (lo + hi) div 2
+    let c = cmpKey3(s[mid][0], k)
+    if c == 0: return true
+    if c < 0: lo = mid + 1
+    else: hi = mid - 1
+  false
+
+## Output-sensitive split of operand A for a boolean with a comparatively
+## small operand B. None when localizing cannot pay off or cannot be done
+## exactly (duplicate seam positions).
+proc selectLocalPatch*(
+    a, b: PolyMesh, nfFrame: NormFrame, wide: bool): Option[LocalPatch] =
+  let nf = a.faces.len
+  if nf < LocalMinAFaces or b.faces.len == 0:
+    return none(LocalPatch)
+  var windows: seq[Aabb] = @[]
+  for comp in connectedFaceGroups(b):
+    var bb = emptyAabb()
+    for fi in comp:
+      for vi in b.faces[fi].verts:
+        bb.includePoint(b.verts[vi])
+    if bb.isValid:
+      windows.add bb
+  if windows.len == 0:
+    return none(LocalPatch)
+  if windows.len > LocalMaxWindows:
+    windows = @[b.aabb()]
+
+  let nv = a.verts.len
+  var padded: seq[Aabb] = @[]
+  for w in windows:
+    padded.add Aabb(
+      min: w.min - splat(LocalWindowPad), max: w.max + splat(LocalWindowPad))
+  # Union of all padded windows mapped to A's world space for fast face rejection.
+  var allPadNorm = emptyAabb()
+  for w in padded:
+    allPadNorm.includePoint(w.min)
+    allPadNorm.includePoint(w.max)
+  let ulpPad = splat(1e-11 * fmax(nfFrame.scale, 1.0))
+  let allPadWorld = Aabb(
+    min: nfFrame.toWorld(allPadNorm.min) - ulpPad,
+    max: nfFrame.toWorld(allPadNorm.max) + ulpPad,
+  )
+  var minWinNorm = splat(Inf)
+  for w in windows:
+    minWinNorm = minWinNorm.min(w.min)
+  let rayMinWorld = nfFrame.toWorld(minWinNorm)
+
+  # Patch = faces with a triangle that truly meets a padded window.
+  var inPatch = newSeq[bool](nf)
+  for fi, f in a.faces:
+    var fbW = emptyAabb()
+    for vi in f.verts:
+      if vi < 0 or vi >= a.verts.len:
+        return none(LocalPatch)
+      fbW.includePoint(a.verts[vi])
+    if not fbW.overlaps(allPadWorld, 0.0):
+      continue
+    var fb: Aabb
+    if nfFrame.active:
+      var bN = emptyAabb()
+      for vi in f.verts:
+        bN.includePoint(nfFrame.toNorm(a.verts[vi]))
+      fb = bN
+    else:
+      fb = fbW
+    var near: seq[Aabb] = @[]
+    for w in padded:
+      if w.overlaps(fb, 0.0):
+        near.add w
+    if near.len == 0:
+      continue
+    var hit = f.verts.len < 3
+    if not hit:
+      for tri in a.triangulateFace(fi):
+        let t = [
+          nfFrame.toNorm(a.verts[tri[0]]),
+          nfFrame.toNorm(a.verts[tri[1]]),
+          nfFrame.toNorm(a.verts[tri[2]]),
+        ]
+        for w in near:
+          if triOverlapsAabb(t, w):
+            hit = true
+            break
+        if hit:
+          break
+    inPatch[fi] = hit
+
+  # Plus the faces across each edge of a touched face.
+  var touchedV = newSeq[bool](nv)
+  var touchedE: seq[uint64] = @[]
+  for fi, f in a.faces:
+    if not inPatch[fi]:
+      continue
+    let n = f.verts.len
+    for i in 0..<n:
+      let u = f.verts[i]
+      let v = f.verts[(i + 1) mod n]
+      touchedV[u] = true
+      touchedE.add(
+        if u < v: (uint64(u) shl 32) or uint64(v)
+        else: (uint64(v) shl 32) or uint64(u))
+  sort(touchedE)
+  var dedupE: seq[uint64] = @[]
+  for e in touchedE:
+    if dedupE.len == 0 or dedupE[^1] != e:
+      dedupE.add e
+  touchedE = dedupE
+  for fi, f in a.faces:
+    if inPatch[fi]:
+      continue
+    if wide:
+      var anyTouched = false
+      for v in f.verts:
+        if touchedV[v]:
+          anyTouched = true
+          break
+      inPatch[fi] = anyTouched
+      continue
+    var touchedCount = 0
+    for v in f.verts:
+      if touchedV[v]:
+        inc touchedCount
+    if touchedCount < 2:
+      continue
+    let n = f.verts.len
+    for i in 0..<n:
+      let u = f.verts[i]
+      let v = f.verts[(i + 1) mod n]
+      let ek =
+        if u < v: (uint64(u) shl 32) or uint64(v)
+        else: (uint64(v) shl 32) or uint64(u)
+      if sortedContainsU64(touchedE, ek):
+        inPatch[fi] = true
+        break
+  var nPatch = 0
+  for p in inPatch:
+    if p:
+      inc nPatch
+  if nPatch * 2 > nf:
+    return none(LocalPatch)
+
+  var usedPatch = newSeq[bool](nv)
+  var usedKeep = newSeq[bool](nv)
+  var patch = newSeqOfCap[int](nPatch)
+  var keep = newSeqOfCap[int](nf - nPatch)
+  for fi, f in a.faces:
+    let used = if inPatch[fi]:
+      patch.add fi
+      addr usedPatch
+    else:
+      keep.add fi
+      addr usedKeep
+    for vi in f.verts:
+      used[][vi] = true
+
+  var seamKeys: seq[(array[3, uint64], int)] = @[]
+  for v in 0..<nv:
+    if usedPatch[v] and usedKeep[v]:
+      seamKeys.add (frozenKey(nfFrame.toNorm(a.verts[v])), v)
+  sort(seamKeys, proc(x, y: (array[3, uint64], int)): int = cmpKey3(x[0], y[0]))
+  var patchVkeys: seq[(array[3, uint64], int)] = @[]
+  for v in 0..<nv:
+    if usedPatch[v]:
+      patchVkeys.add (frozenKey(nfFrame.toNorm(a.verts[v])), v)
+  sort(patchVkeys, proc(x, y: (array[3, uint64], int)): int = cmpKey3(x[0], y[0]))
+
+  # Exact splicing needs every patch position to name exactly one vertex of A,
+  # and no kept vertex to sit on a seam position.
+  for i in 0..<max(patchVkeys.len - 1, 0):
+    if patchVkeys[i][0] == patchVkeys[i + 1][0]:
+      return none(LocalPatch)
+  if seamKeys.len > 0:
+    var seamBbW = emptyAabb()
+    for item in seamKeys:
+      seamBbW.includePoint(a.verts[item[1]])
+    for v, p in a.verts:
+      if usedKeep[v] and not usedPatch[v] and
+          p.x >= seamBbW.min.x and p.x <= seamBbW.max.x and
+          p.y >= seamBbW.min.y and p.y <= seamBbW.max.y and
+          p.z >= seamBbW.min.z and p.z <= seamBbW.max.z and
+          sortedContainsKey(seamKeys, frozenKey(nfFrame.toNorm(p))):
+        return none(LocalPatch)
+
+  # Seam edges: used by both a kept and a patch face.
+  let isSeamV = proc(v: int): bool = usedPatch[v] and usedKeep[v]
+  var seamKeepPos: seq[int] = @[]
+  var seamKeepFaces: seq[int] = @[]
+  for ki, fi in keep:
+    var touches = false
+    for v in a.faces[fi].verts:
+      if isSeamV(v):
+        touches = true
+        break
+    if touches:
+      seamKeepPos.add ki
+      seamKeepFaces.add fi
+  let edgeList = proc(faces: seq[int]): seq[uint64] =
+    var outp: seq[uint64] = @[]
+    for fi in faces:
+      let fv = a.faces[fi].verts
+      let n = fv.len
+      for i in 0..<n:
+        let u = fv[i]
+        let v = fv[(i + 1) mod n]
+        if u != v and isSeamV(u) and isSeamV(v):
+          outp.add(
+            if u < v: (uint64(u) shl 32) or uint64(v)
+            else: (uint64(v) shl 32) or uint64(u))
+    sort(outp)
+    var dedup: seq[uint64] = @[]
+    for e in outp:
+      if dedup.len == 0 or dedup[^1] != e:
+        dedup.add e
+    dedup
+  let keepE = edgeList(seamKeepFaces)
+  var seamEdges: seq[(array[3, uint64], array[3, uint64])] = @[]
+  for e in edgeList(patch):
+    if sortedContainsU64(keepE, e):
+      let ku = frozenKey(nfFrame.toNorm(a.verts[int(e shr 32)]))
+      let kv = frozenKey(nfFrame.toNorm(a.verts[int(e and 0xFFFF_FFFF'u64)]))
+      seamEdges.add(if cmpKey3(ku, kv) <= 0: (ku, kv) else: (kv, ku))
+  sort(seamEdges, proc(x, y: (array[3, uint64], array[3, uint64])): int = cmpKeyPair(x, y))
+
+  # A kept face can only be hit by a parity ray if its padded box meets the
+  # box a window sweeps along a ray direction for t >= 0.
+  let reach = proc(fb: Aabb): bool =
+    let pad = 1e-3 + 1e-4 * fb.size().len()
+    for w in windows:
+      for ray in InsideRays:
+        let inv = ray[1]
+        var t0 = 0.0
+        var t1 = Inf
+        for (fmin, fmax, wmin, wmax, iv) in [
+          (fb.min.x, fb.max.x, w.min.x, w.max.x, inv.x),
+          (fb.min.y, fb.max.y, w.min.y, w.max.y, inv.y),
+          (fb.min.z, fb.max.z, w.min.z, w.max.z, inv.z),
+        ]:
+          t0 = fmax(t0, (fmin - pad - wmax) * iv)
+          t1 = fmin(t1, (fmax + pad - wmin) * iv)
+        if t0 <= t1:
+          return true
+    false
+
+  var aBoundsW = emptyAabb()
+  for p in a.verts:
+    aBoundsW.includePoint(p)
+  let aBounds =
+    if aBoundsW.isValid:
+      Aabb(min: nfFrame.toNorm(aBoundsW.min), max: nfFrame.toNorm(aBoundsW.max))
+    else:
+      emptyAabb()
+  let worldRaySlack = 2e-3 * nfFrame.scale + 1e-3 * aBoundsW.size().len()
+  var classify: seq[int] = @[]
+  for fi in keep:
+    var fbW = emptyAabb()
+    for vi in a.faces[fi].verts:
+      fbW.includePoint(a.verts[vi])
+    if fbW.max.x + worldRaySlack < rayMinWorld.x or
+        fbW.max.y + worldRaySlack < rayMinWorld.y or
+        fbW.max.z + worldRaySlack < rayMinWorld.z:
+      continue
+    let fb =
+      if nfFrame.active:
+        Aabb(min: nfFrame.toNorm(fbW.min), max: nfFrame.toNorm(fbW.max))
+      else:
+        fbW
+    if reach(fb):
+      classify.add fi
+
+  some(LocalPatch(
+    patch: patch,
+    keep: keep,
+    seamKeepPos: seamKeepPos,
+    seamKeys: seamKeys,
+    patchVkeys: patchVkeys,
+    seamEdges: seamEdges,
+    classify: classify,
+    aBounds: aBounds,
+  ))
