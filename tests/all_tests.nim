@@ -7,3 +7,4 @@ include tselector
 include texport
 include tbvh4
 include tcdt
+include tboolean
