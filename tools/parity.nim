@@ -19,6 +19,7 @@ type
     filter: string
     tol: float
     exactNumbers: bool
+    ignoreText: bool
     verbose: bool
 
 proc setOpt(c: var Config, key, val: string) =
@@ -36,6 +37,7 @@ proc parseArgs(): Config =
     filter: "",
     tol: 1e-9,
     exactNumbers: false,
+    ignoreText: false,
     verbose: false,
   )
   var p = initOptParser()
@@ -46,6 +48,7 @@ proc parseArgs(): Config =
       wantValue = ""
       case key
       of "exact-numbers": result.exactNumbers = true
+      of "ignore-text": result.ignoreText = true
       of "verbose": result.verbose = true
       of "ref", "candidate", "filter", "tol":
         if val.len > 0:
@@ -101,7 +104,14 @@ proc numberEqual(a, b: float, tol: float, exact: bool): bool =
     return true
   abs(a - b) / scale <= tol
 
-proc compareNodes(a, b: JsonNode, path: string, tol: float, exact: bool, diffs: var seq[string]) =
+proc compareNodes(
+    a, b: JsonNode,
+    path: string,
+    tol: float,
+    exact: bool,
+    ignoreText: bool,
+    diffs: var seq[string],
+) =
   if a.kind in {JInt, JFloat} and b.kind in {JInt, JFloat}:
     if not numberEqual(a.getFloat, b.getFloat, tol, exact):
       diffs.add(path & ": " & $a.getFloat & " != " & $b.getFloat)
@@ -114,10 +124,12 @@ proc compareNodes(a, b: JsonNode, path: string, tol: float, exact: bool, diffs: 
     for k, v in a:
       if k == "elapsed_ms":
         continue
+      if ignoreText and k in ["text", "diff"]:
+        continue
       if not b.hasKey(k):
         diffs.add(path & "." & k & ": missing in candidate")
       else:
-        compareNodes(v, b[k], path & "." & k, tol, exact, diffs)
+        compareNodes(v, b[k], path & "." & k, tol, exact, ignoreText, diffs)
     for k in b.keys:
       if not a.hasKey(k):
         diffs.add(path & "." & k & ": extra in candidate")
@@ -126,7 +138,7 @@ proc compareNodes(a, b: JsonNode, path: string, tol: float, exact: bool, diffs: 
       diffs.add(path & ": array length " & $a.len & " != " & $b.len)
       return
     for i in 0..<a.len:
-      compareNodes(a[i], b[i], path & "[" & $i & "]", tol, exact, diffs)
+      compareNodes(a[i], b[i], path & "[" & $i & "]", tol, exact, ignoreText, diffs)
   of JInt, JFloat:
     discard # numeric kinds are handled before the kind switch
   of JString:
@@ -140,7 +152,7 @@ proc compareNodes(a, b: JsonNode, path: string, tol: float, exact: bool, diffs: 
   of JNull:
     discard
 
-proc compareOutput(refOut, candOut: string, tol: float, exact: bool): seq[string] =
+proc compareOutput(refOut, candOut: string, tol: float, exact: bool, ignoreText: bool): seq[string] =
   var ja, jb: JsonNode
   var parsed = true
   try:
@@ -153,7 +165,7 @@ proc compareOutput(refOut, candOut: string, tol: float, exact: bool): seq[string
     except JsonParsingError:
       parsed = false
   if parsed:
-    compareNodes(ja, jb, "$", tol, exact, result)
+    compareNodes(ja, jb, "$", tol, exact, ignoreText, result)
   else:
     let a = normalizeText(refOut)
     let b = normalizeText(candOut)
@@ -191,7 +203,8 @@ proc main() =
     if refRun.exitCode != candRun.exitCode:
       problems.add("exit code " & $refRun.exitCode & " != " & $candRun.exitCode)
     if refRun.exitCode == candRun.exitCode:
-      problems.add compareOutput(refRun.output, candRun.output, cfg.tol, cfg.exactNumbers)
+      problems.add compareOutput(
+        refRun.output, candRun.output, cfg.tol, cfg.exactNumbers, cfg.ignoreText)
     if problems.len == 0:
       inc passed
       if cfg.verbose:
