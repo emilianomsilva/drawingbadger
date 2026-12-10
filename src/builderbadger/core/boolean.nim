@@ -1050,3 +1050,187 @@ proc splitTriArrangement*(
         cdtScratch.pts3[int(tri[2])],
       ], decision.get, outTris)
   true
+
+# ---------------------------------------------------------------------------
+# Normalization frame, frozen seam data, and repair helpers
+# ---------------------------------------------------------------------------
+
+## Shared unit-cube normalization around the combined AABB center.
+type
+  NormFrame* = object
+    center*: Vec3
+    scale*: float
+    invScale*: float
+    active*: bool
+
+func identityNormFrame*(): NormFrame =
+  NormFrame(center: Vec3Zero, scale: 1.0, invScale: 1.0, active: false)
+
+func toNorm*(f: NormFrame, p: Vec3): Vec3 =
+  if f.active: (p - f.center) * f.invScale else: p
+
+func toWorld*(f: NormFrame, p: Vec3): Vec3 =
+  if f.active: p * f.scale + f.center else: p
+
+func cmpVec*(a, b: Vec3): int =
+  result = totalCmp(a.x, b.x)
+  if result == 0:
+    result = totalCmp(a.y, b.y)
+    if result == 0:
+      result = totalCmp(a.z, b.z)
+
+func cmpKey3*(a, b: array[3, uint64]): int =
+  for i in 0..<3:
+    if a[i] < b[i]: return -1
+    if a[i] > b[i]: return 1
+  0
+
+func cmpKeyPair(a, b: (array[3, uint64], array[3, uint64])): int =
+  result = cmpKey3(a[0], b[0])
+  if result == 0:
+    result = cmpKey3(a[1], b[1])
+
+## Frozen seam vertices and edges of a localized rebuild.
+type
+  Frozen* = object
+    keys*: seq[array[3, uint64]]
+    ## Seam edges as sorted, canonically ordered endpoint key pairs.
+    edges*: seq[(array[3, uint64], array[3, uint64])]
+
+func noFrozen*(): Frozen =
+  Frozen(keys: @[], edges: @[])
+
+func frozenKey*(p: Vec3): array[3, uint64] =
+  [cast[uint64](p.x), cast[uint64](p.y), cast[uint64](p.z)]
+
+func hasKey(keys: seq[array[3, uint64]], k: array[3, uint64]): bool =
+  ## Binary search over sorted keys.
+  var lo = 0
+  var hi = keys.len - 1
+  while lo <= hi:
+    let mid = (lo + hi) div 2
+    let c = cmpKey3(keys[mid], k)
+    if c == 0: return true
+    if c < 0: lo = mid + 1
+    else: hi = mid - 1
+  false
+
+func hasEdgePair(edges: seq[(array[3, uint64], array[3, uint64])],
+    pair: (array[3, uint64], array[3, uint64])): bool =
+  var lo = 0
+  var hi = edges.len - 1
+  while lo <= hi:
+    let mid = (lo + hi) div 2
+    let c = cmpKeyPair(edges[mid], pair)
+    if c == 0: return true
+    if c < 0: lo = mid + 1
+    else: hi = mid - 1
+  false
+
+## Per-vertex frozen flags for `verts` (empty, i.e. all false, when nothing is frozen).
+func mask*(fz: Frozen, verts: seq[Vec3]): seq[bool] =
+  if fz.keys.len == 0:
+    return @[]
+  result = newSeqOfCap[bool](verts.len)
+  for p in verts:
+    result.add hasKey(fz.keys, frozenKey(p))
+
+func isFrozen*(mask: openArray[bool], v: int): bool =
+  v >= 0 and v < mask.len and mask[v]
+
+## True if undirected edge key `(lo shl 32) or hi` is a seam edge.
+func seamEdge*(fz: Frozen, mask: openArray[bool], verts: seq[Vec3], ek: uint64): bool =
+  let u = int(ek shr 32)
+  let v = int(ek and 0xFFFF_FFFF'u64)
+  if mask.len == 0 or not isFrozen(mask, u) or not isFrozen(mask, v):
+    return false
+  let (ku, kv) = (frozenKey(verts[u]), frozenKey(verts[v]))
+  let pair = if cmpKey3(ku, kv) <= 0: (ku, kv) else: (kv, ku)
+  hasEdgePair(fz.edges, pair)
+
+## Counting sort on the high bits, then a per-bucket sort.
+proc sortEdgeKeys*(keys: var seq[uint64], shift: uint32) =
+  let nKeys = keys.len
+  var nBuckets = 0
+  for k in keys:
+    let b = int(k shr shift) + 1
+    if b > nBuckets:
+      nBuckets = b
+  if nKeys < 256 or nBuckets > nKeys * 4:
+    sort(keys)
+    return
+  var start = newSeq[uint32](nBuckets + 1)
+  for k in keys:
+    inc start[int(k shr shift) + 1]
+  for b in 0..<nBuckets:
+    start[b + 1] += start[b]
+  var fill = start
+  var outp = newSeq[uint64](nKeys)
+  for k in keys:
+    let bucket = int(k shr shift)
+    outp[int(fill[bucket])] = k
+    inc fill[bucket]
+  for b in 0..<nBuckets:
+    let lo = int(start[b])
+    let hi = int(start[b + 1])
+    if hi - lo > 1:
+      sort(outp.toOpenArray(lo, hi - 1))
+  keys = outp
+
+## Count edges that are not used exactly twice (a seam edge may be used once).
+proc countBadEdges*(mesh: PolyMesh, fz: Frozen): int =
+  if mesh.faces.len == 0:
+    return 1
+  let fmask = fz.mask(mesh.verts)
+  var edges: seq[uint64] = newSeqOfCap[uint64](mesh.faces.len * 3)
+  for f in mesh.faces:
+    let n = f.verts.len
+    for i in 0..<n:
+      let u = f.verts[i]
+      let v = f.verts[(i + 1) mod n]
+      if u != v:
+        let (a, b) = if u < v: (u, v) else: (v, u)
+        edges.add((uint64(a) shl 32) or uint64(b))
+  sortEdgeKeys(edges, 32)
+  var i = 0
+  let m = edges.len
+  while i < m:
+    let e = edges[i]
+    var j = i + 1
+    while j < m and edges[j] == e:
+      inc j
+    if j - i != 2 and not (j - i == 1 and fz.seamEdge(fmask, mesh.verts, e)):
+      inc result
+    i = j
+
+## Edge length near the tool, in tool extents, beyond which edges are split.
+const ArrGrade = 4.0
+## Most pieces one edge is split into.
+const ArrMaxEdgePieces = 32
+
+## Points that split edges of `t` longer than `splitLen` and touching `near`
+## into equal pieces, from the lexicographically smaller end so both triangles
+## sharing an edge add bit-identical points (no T-junctions).
+func longEdgePoints*(
+    t: Tri, splitLen: float, near: Aabb, fz: Frozen, outp: var seq[Vec3]) =
+  outp.setLen(0)
+  if not splitLen.isFinite or splitLen <= 0.0:
+    return
+  for k in 0..<3:
+    let a = t.v[k]
+    let b = t.v[(k + 1) mod 3]
+    let length = (b - a).len()
+    if length <= splitLen or length.isNaN:
+      continue
+    let eb = Aabb(min: a.min(b), max: a.max(b))
+    if not eb.overlaps(near, 1e-5):
+      continue
+    if fz.keys.len > 0:
+      let (ka, kb) = (frozenKey(a), frozenKey(b))
+      let pair = if cmpKey3(ka, kb) <= 0: (ka, kb) else: (kb, ka)
+      if hasEdgePair(fz.edges, pair):
+        continue
+    let n = min(int(ceil(length / splitLen)), ArrMaxEdgePieces)
+    let (p, q) = if cmpVec(a, b) <= 0: (a, b) else: (b, a)
+    for i in 1..<n:
+      outp.add(p + (q - p) * (float(i) / float(n)))

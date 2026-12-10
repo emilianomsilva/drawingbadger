@@ -1,4 +1,4 @@
-import std/[math, options, unittest]
+import std/[algorithm, math, options, unittest]
 import builderbadger/core/[boolean, cdt, mesh, primitives, vecmath]
 
 proc trisOf(m: PolyMesh): seq[Tri] =
@@ -268,3 +268,77 @@ suite "boolean arrangement":
     check splitTriArrangement(ta, meta, [0'u32], @[tb], bvh, boUnion, true, @[], outTris,
       segs, coplanar, scratch)
     check outTris.len >= 1
+
+suite "boolean repair scaffolding":
+  test "norm frame round trip":
+    let f = identityNormFrame()
+    check f.toNorm(vec3(1, 2, 3)) == vec3(1, 2, 3)
+    let g = NormFrame(center: vec3(10, -5, 2), scale: 4.0, invScale: 0.25, active: true)
+    let p = vec3(3, 4, 5)
+    let back = g.toWorld(g.toNorm(p))
+    check abs(back.x - p.x) < 1e-12
+    check abs(back.y - p.y) < 1e-12
+    check abs(back.z - p.z) < 1e-12
+
+  test "frozen mask and seam edges":
+    let a = vec3(0, 0, 0)
+    let b = vec3(1, 0, 0)
+    let c = vec3(0, 1, 0)
+    var keys = @[frozenKey(a), frozenKey(b)]
+    keys.sort(cmpKey3)
+    let pair = if cmpKey3(frozenKey(a), frozenKey(b)) <= 0:
+      (frozenKey(a), frozenKey(b)) else: (frozenKey(b), frozenKey(a))
+    let fz = Frozen(keys: keys, edges: @[pair])
+    let verts = @[a, b, c]
+    let mask = fz.mask(verts)
+    check mask == @[true, true, false]
+    let ek = (uint64(0) shl 32) or uint64(1)
+    check fz.seamEdge(mask, verts, ek)
+    check not fz.seamEdge(mask, verts, (uint64(0) shl 32) or uint64(2))
+    let noneMask = noFrozen().mask(verts)
+    check noneMask.len == 0
+
+  test "edge key sorting matches a plain sort":
+    # Small input: plain sort branch.
+    var small = @[5'u64, 1'u64, 9'u64, 3'u64]
+    sortEdgeKeys(small, 32)
+    check small == @[1'u64, 3'u64, 5'u64, 9'u64]
+    # Large input with few buckets: counting-sort branch.
+    var large: seq[uint64] = @[]
+    for i in 0..<400:
+      large.add((uint64(i mod 4) shl 32) or uint64((i * 37) mod 400))
+    var expected = large
+    expected.sort()
+    sortEdgeKeys(large, 32)
+    check large == expected
+
+  test "count bad edges":
+    let cube = makeBox(1.0, 1.0, 1.0, 0)
+    check countBadEdges(cube, noFrozen()) == 0
+    var open = newPolyMesh()
+    discard open.addVert(vec3(0, 0, 0))
+    discard open.addVert(vec3(1, 0, 0))
+    discard open.addVert(vec3(0, 1, 0))
+    discard open.addFace(@[0, 1, 2], 0, none(string))
+    check countBadEdges(open, noFrozen()) == 3
+    check countBadEdges(newPolyMesh(), noFrozen()) == 1
+    # One of the three edges is a seam: two remain bad.
+    var keys = @[frozenKey(open.verts[0]), frozenKey(open.verts[1])]
+    keys.sort(cmpKey3)
+    let pair = if cmpKey3(keys[0], keys[1]) <= 0: (keys[0], keys[1]) else: (keys[1], keys[0])
+    check countBadEdges(open, Frozen(keys: keys, edges: @[pair])) == 2
+
+  test "long edge grading points":
+    let t = fromVerts(vec3(0, 0, 0), vec3(2, 0, 0), vec3(0, 1, 0)).get
+    var outp: seq[Vec3] = @[]
+    longEdgePoints(t, 0.5, Aabb(min: vec3(-1, -1, -1), max: vec3(3, 2, 1)), noFrozen(), outp)
+    # Edge lengths 2, sqrt(5), 1 -> 3 + 4 + 1 points.
+    check outp.len == 8
+    # First edge is emitted from its lexicographically smaller end.
+    check abs(outp[0].x - 0.5) < 1e-12 and outp[0].y == 0.0
+    check abs(outp[1].x - 1.0) < 1e-12
+    check abs(outp[2].x - 1.5) < 1e-12
+    longEdgePoints(t, 0.5, Aabb(min: vec3(10, 10, 10), max: vec3(11, 11, 11)), noFrozen(), outp)
+    check outp.len == 0
+    longEdgePoints(t, Inf, Aabb(min: vec3(-1, -1, -1), max: vec3(3, 2, 1)), noFrozen(), outp)
+    check outp.len == 0
