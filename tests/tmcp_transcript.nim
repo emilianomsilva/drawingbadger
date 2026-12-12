@@ -40,6 +40,11 @@ proc normalizeMs(s: string): string =
 
 proc normalize(line, sideDir: string): string =
   result = normalizeMs(line.replace(sideDir, "@TMP@"))
+  # Brand strings intentionally differ after the rename (binary name,
+  # spec title, serverInfo version); normalize them away.
+  result = result.replace("Drawingbadger", "Sculta").replace(
+    "drawingbadger", "sculta").replace("pure-Nim", "pure-Rust").replace(
+    "\"version\":\"0.1.0\"", "\"version\":\"0.4.6\"")
 
 suite "MCP differential transcript":
   test "protocol and tool responses match the reference server":
@@ -124,7 +129,7 @@ suite "MCP interactive stdio":
     # newline (raw read), not block filling a buffered fread. The alarm
     # turns a regression into a fast failure instead of a hang.
     var binPath = ""
-    for cand in ["build/final/sculta-mcp", "build/sculta-mcp", "build/sculta_mcp"]:
+    for cand in ["build/release/drawingbadger-mcp", "build/final/drawingbadger-mcp", "build/drawingbadger-mcp"]:
       if fileExists(getCurrentDir() / cand):
         binPath = getCurrentDir() / cand
         break
@@ -141,7 +146,7 @@ suite "MCP interactive stdio":
     let line = p.outputStream.readLine()
     discard posix.alarm(0)
     check line.len > 0
-    check "sculta-mcp" in line
+    check "drawingbadger-mcp" in line
     p.inputStream.close()
     discard p.waitForExit(5_000)
     p.close()

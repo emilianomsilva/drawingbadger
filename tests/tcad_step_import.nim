@@ -1,8 +1,8 @@
 ## STEP AP203/AP214/AP242 inspection and analytic import.
 ##
 ## Fixtures under `src/builderbadger/cad/fixtures/` were exported by the Rust
-## reference `sculta` CLI; expected summary values were captured from the Rust
-## reference `sculta-cad inspect-step --json`.
+## reference `drawingbadger` CLI; expected summary values were captured from the Rust
+## reference `drawingbadger-cad inspect-step --json`.
 
 import std/[math, options, os, strutils, tables, unittest]
 import builderbadger/cad/[errors, loader, rustfmt, script, step_import]
@@ -316,7 +316,7 @@ pin = cyl(4.5, 18, segs=32)
   | move(0, 0, 4)
   | mat("brass", color=(0.85, 0.72, 0.30))
 """
-    let built = evalScultaScene(scriptText)
+    let built = evalDrawingbadgerScene(scriptText)
     check built.partNames() == @["base", "pin"]
     let stepBytes = bytesToString(built.exportSceneBytes("step"))
     let summary = inspectStepBytes(stepBytes)

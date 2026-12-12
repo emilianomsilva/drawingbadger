@@ -1,7 +1,7 @@
 ## Pure-Nim mm-scaled Deflate `.3mf` (with Bambu/Orca/Prusa slicer metadata
 ## and 256x256 studio thumbnail) and mm-scaled faceted AP214 `.step` export.
 ##
-## Port of `sculta-print/src/export_3mf.rs`, including the RFC-1951 Deflate
+## Port of `drawingbadger-print/src/export_3mf.rs`, including the RFC-1951 Deflate
 ## compressor and the OPC ZIP writer. STEP bytes delegate to the core
 ## analytic exporter (`core/exporters.writeStepBytesWithUnit`).
 
@@ -21,7 +21,7 @@ type
 
 func defaultExport3mfOptions*(): Export3mfOptions =
   Export3mfOptions(
-    partName: "sculta_part", scaleToMm: 1.0, layerHeightMm: none(float),
+    partName: "drawingbadger_part", scaleToMm: 1.0, layerHeightMm: none(float),
     nozzleMm: none(float), modifierParts: @[], includeThumbnail: true)
 
 # ---------------------------------------------------------------------------
@@ -707,7 +707,7 @@ proc export3mfParts(
     "<model unit=\"millimeter\" xml:lang=\"en-US\" " &
     "xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\" " &
     "xmlns:m=\"http://schemas.microsoft.com/3dmanufacturing/material/2015/05\">" &
-    "<metadata name=\"Application\">sculta-print</metadata><resources>"
+    "<metadata name=\"Application\">drawingbadger-print</metadata><resources>"
   modelXml.add("<basematerials id=\"1\">")
   for (mname, rgba) in globalMats:
     if rgba[3] == 255:
@@ -990,7 +990,7 @@ proc export3mfBytes*(
   validateMeshBounds(mesh, options.partName)
   let scaled = scaleMeshToMm(mesh, options.scaleToMm)
   let name =
-    if options.partName.strip().len == 0: "sculta_part"
+    if options.partName.strip().len == 0: "drawingbadger_part"
     else: options.partName
   export3mfParts(@[(name, scaled)], printer, material, options)
 

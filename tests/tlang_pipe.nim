@@ -1,6 +1,6 @@
-## Sculta-Pipe and Sculta-DSL language tests.
+## Drawingbadger-Pipe and Drawingbadger-DSL language tests.
 ##
-## Ports the language-level assertions of the reference `sculta-lang` test
+## Ports the language-level assertions of the reference `drawingbadger-lang` test
 ## suites (expression maths, validation, ergonomics and the lib.rs unit tests)
 ## and adds coverage for the scene state this port keeps in `lang/`.
 
@@ -30,7 +30,7 @@ proc pipeErr(src: string, strict = false): string =
   try:
     evalScript(sc, dkPipe, src)
     "<no error>"
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     e.msg
 
 proc compactErr(src: string): string =
@@ -39,14 +39,14 @@ proc compactErr(src: string): string =
   try:
     evalScript(sc, dkCompact, src)
     "<no error>"
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     e.msg
 
 proc evalErr(scene: LangScene, dialect: Dialect, src: string): string =
   try:
     evalScript(scene, dialect, src)
     "<no error>"
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     e.msg
 
 proc scalar(src, name: string): float =
@@ -936,7 +936,7 @@ suite "compact":
 
 suite "specs":
   test "core spec constants":
-    check SPEC_PIPE.contains("Sculta-Pipe (Z-up, watertight, default m; scalars persist)")
+    check SPEC_PIPE.contains("Drawingbadger-Pipe (Z-up, watertight, default m; scalars persist)")
     check SPEC_PIPE.contains("smooth(angle=35)")
     check SPEC_PIPE.contains("flat()")
     check SPEC_PIPE.contains("sheet(")
@@ -944,20 +944,20 @@ suite "specs":
     check SPEC_PIPE.contains("sphere(r,segs=32,rings=)")
     check SPEC_PIPE.contains("torus(R,r,segs=32,rings=)")
     check SPEC_PIPE.contains("inst(p,at=,rot=,group=)")
-    check SPEC_COMPACT.contains("Sculta-DSL")
+    check SPEC_COMPACT.contains("Drawingbadger-DSL")
     check SPEC_PIPE_GBNF.contains(
       "mul-expr   ::= unary-expr (ws (\"*\" | \"/\" | \"%\") ws unary-expr)*")
     check SPEC_PIPE_GBNF.contains("call       ::= ident \"(\" ws-nl arg-list? ws-nl \")\"")
 
   test "topic specs":
     for topic in ["deform", "curves", "uv", "remesh", "scene"]:
-      check specTopic(topic).startsWith("Sculta-Pipe //")
+      check specTopic(topic).startsWith("Drawingbadger-Pipe //")
     check specTopic("normals") == specTopic("uv")
     check specTopic("  UV  ") == specTopic("uv")
     var raised = false
     try:
       discard specTopic("bogus")
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raised = true
       check e.msg ==
         "unknown spec topic 'bogus' (valid: deform, curves, uv, remesh, scene)"
@@ -970,17 +970,17 @@ suite "specs":
 
   test "dialects":
     check parseDialect("pipe") == dkPipe
-    check parseDialect("sculta-pipe") == dkPipe
+    check parseDialect("drawingbadger-pipe") == dkPipe
     check parseDialect("a") == dkPipe
     check parseDialect("Default") == dkPipe
     check parseDialect("compact") == dkCompact
     check parseDialect("dsl") == dkCompact
-    check parseDialect("SCULTA-DSL") == dkCompact
+    check parseDialect("DRAWINGBADGER-DSL") == dkCompact
     check parseDialect("b") == dkCompact
     var raised = false
     try:
       discard parseDialect("nope")
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raised = true
       check e.msg == "unknown dialect 'nope' (use 'pipe' or 'compact')"
     check raised
@@ -1112,7 +1112,7 @@ suite "audit regressions":
       var msg = ""
       try:
         evalScript(sc2, dkPipe, "p = load(\"" & key & "\")")
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         msg = e.msg
       check msg.contains("glTF")
       check not msg.contains("unsupported import extension")
@@ -1149,7 +1149,7 @@ suite "audit regressions":
       try:
         discard sc.resolveImportPath(p)
         "<no error>"
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         e.msg
     # Dangling path under a configured root: canonicalize-or-error.
     let sc1 = newLangScene()

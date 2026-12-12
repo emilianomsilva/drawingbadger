@@ -32,9 +32,9 @@ suite "server routing":
     check resp.contentType == "application/json; charset=utf-8"
     let body = bodyJson(resp)
     check body["status"].getStr() == "ok"
-    check body["version"].getStr() == "0.4.6"
+    check body["version"].getStr() == "0.1.0"
     check body["workers"].getInt() == 3
-    check stringOf(resp.body) == "{\"status\":\"ok\",\"version\":\"0.4.6\",\"workers\":3}"
+    check stringOf(resp.body) == "{\"status\":\"ok\",\"version\":\"0.1.0\",\"workers\":3}"
 
   test "spec_variants_and_precedence":
     let pipe = routeRequest("GET", "/spec", @[], 1)
@@ -69,7 +69,7 @@ suite "server eval":
   test "json_format_shape":
     let resp = postJson("/v1/eval", %*{"code": "p = box(1,1,1)"})
     check resp.status == 200
-    check headerVal(resp, "X-Sculta-Exec-Ms").len > 0
+    check headerVal(resp, "X-Drawingbadger-Exec-Ms").len > 0
     let body = bodyJson(resp)
     check body["ok"].getBool() == true
     check body["parts"]["p"]["verts"].getInt() == 8
@@ -87,7 +87,7 @@ suite "server eval":
     check resp.status == 200
     check resp.contentType == "text/plain; charset=utf-8"
     check stringOf(resp.body).startsWith("OK [")
-    check headerVal(resp, "X-Sculta-Exec-Ms").len > 0
+    check headerVal(resp, "X-Drawingbadger-Exec-Ms").len > 0
 
   test "request_validation_errors":
     let badJson = post("/v1/eval", "{oops")
@@ -149,10 +149,10 @@ suite "server eval":
     check glb.status == 200
     check glb.contentType == "model/gltf-binary"
     check stringOf(glb.body)[0..3] == "glTF"
-    check headerVal(glb, "X-Sculta-Watertight") == "true"
-    check headerVal(glb, "X-Sculta-NonManifold") == "0"
-    check headerVal(glb, "X-Sculta-Verts") == "8"
-    check headerVal(glb, "X-Sculta-Faces") == "6"
+    check headerVal(glb, "X-Drawingbadger-Watertight") == "true"
+    check headerVal(glb, "X-Drawingbadger-NonManifold") == "0"
+    check headerVal(glb, "X-Drawingbadger-Verts") == "8"
+    check headerVal(glb, "X-Drawingbadger-Faces") == "6"
     let png = postJson("/v1/eval", %*{
       "code": "p = box(1,1,1)", "format": "png", "size": 128})
     check png.contentType == "image/png"
@@ -253,7 +253,7 @@ suite "server process":
     let scaled = postJson("/v1/process", %*{
       "asset_base64": glbB64, "output_format": "stl", "scale": [2, 1, 0.5]})
     check scaled.status == 200
-    check headerVal(scaled, "X-Sculta-Faces") == "12"
+    check headerVal(scaled, "X-Drawingbadger-Faces") == "12"
     let sm = importMeshBytes(scaled.body, "stl")
     let sz = sm.aabb().size
     check abs(sz.x - 20.0) < 1e-4 and abs(sz.y - 20.0) < 1e-4 and
@@ -268,4 +268,4 @@ suite "server process":
     let decimated = postJson("/v1/process", %*{
       "asset_base64": glbB64, "output_format": "stl", "target_faces": 4})
     check decimated.status == 200
-    check parseInt(headerVal(decimated, "X-Sculta-Faces")) == 4
+    check parseInt(headerVal(decimated, "X-Drawingbadger-Faces")) == 4

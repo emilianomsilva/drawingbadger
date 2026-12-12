@@ -1,6 +1,6 @@
 ## NURBS surface evaluation, Coons patches and tessellation.
 ##
-## Ported from `sculta-cad/tests/cad_pipeline.rs`
+## Ported from `drawingbadger-cad/tests/cad_pipeline.rs`
 ## (`nurbs_coons_patch_evaluates_and_tessellates`) and extended with
 ## constructor/validation coverage from `nurbs.rs`.
 

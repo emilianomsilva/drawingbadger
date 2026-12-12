@@ -1,6 +1,6 @@
 ## ISO 286-1 / ISO 286-2 hole & shaft tolerance and fit calculator.
 ##
-## Port of `sculta-cad/src/fits.rs`: exact upper/lower deviations (in
+## Port of `drawingbadger-cad/src/fits.rs`: exact upper/lower deviations (in
 ## micrometres and millimetres) and `Clearance`/`Transition`/`Interference`
 ## classification for fits such as `H7/g6`, `H7/k6`, `H7/p6`, `H8/f7`, `H9/d9`,
 ## plus the built-in ISO metric fastener hardware table.

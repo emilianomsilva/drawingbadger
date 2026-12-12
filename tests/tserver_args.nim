@@ -84,8 +84,8 @@ suite "server args":
 
   test "help_text_matches_reference_output":
     check helpText() ==
-      "sculta-server 0.4.6 \u2014 headless pure-Rust 3D HTTP microservice\n" &
-      "USAGE: sculta-server [--bind 127.0.0.1:8080] [--workers 4]\n" &
+      "drawingbadger-server 0.1.0 \u2014 headless pure-Nim 3D HTTP microservice\n" &
+      "USAGE: drawingbadger-server [--bind 127.0.0.1:8080] [--workers 4]\n" &
       "ENDPOINTS:\n" &
       "GET  /health\n" &
       "GET  /spec[?dialect=compact|gbnf=1|topic=deform|curves|uv|remesh|scene]\n" &

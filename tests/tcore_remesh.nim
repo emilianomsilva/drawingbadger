@@ -20,7 +20,7 @@ suite "remesh":
     var raised = false
     try:
       discard remeshVoxel(newPolyMesh(), 0.1, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -70,6 +70,6 @@ suite "remesh":
     var raised = false
     try:
       discard bisectMesh(m, Vec3Zero, 0.0, false, 2)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised

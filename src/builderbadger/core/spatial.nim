@@ -1,6 +1,6 @@
 ## Spatial queries and assembly contact reports.
 ##
-## Port of `sculta-core/src/spatial.rs`: clearance, contact classification,
+## Port of `drawingbadger-core/src/spatial.rs`: clearance, contact classification,
 ## horizontal sections, and relational placement.
 
 import std/[math, options, strutils]
@@ -719,7 +719,7 @@ proc alignMesh*(m: var PolyMesh, axis: char, mode: string, target: float) =
   of 'y': (mn, mx) = (bb.min.y, bb.max.y)
   of 'z': (mn, mx) = (bb.min.z, bb.max.z)
   else:
-    raise newException(ScultaError, "invalid align axis '" & $axis & "' (use x, y, z)")
+    raise newException(DrawingbadgerError, "invalid align axis '" & $axis & "' (use x, y, z)")
   let cur =
     case mode.toLowerAscii
     of "min", "bottom", "left", "front", "lo": mn
@@ -727,7 +727,7 @@ proc alignMesh*(m: var PolyMesh, axis: char, mode: string, target: float) =
     of "center", "mid", "middle": 0.5 * (mn + mx)
     else:
       raise newException(
-        ScultaError, "invalid align mode '" & mode & "' (use min, center, max)")
+        DrawingbadgerError, "invalid align mode '" & mode & "' (use min, center, max)")
   let delta = target - cur
   case axis.toLowerAscii
   of 'x': m.translate(vec3(delta, 0.0, 0.0))

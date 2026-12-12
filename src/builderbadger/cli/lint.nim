@@ -1,7 +1,7 @@
-## Scene-level lint adapter for the `sculta` CLI.
+## Scene-level lint adapter for the `drawingbadger` CLI.
 ##
 ## Port of the non-instance half of `Scene::lint`
-## (`sculta-core/src/scene.rs`): per-part invariant findings, the
+## (`drawingbadger-core/src/scene.rs`): per-part invariant findings, the
 ## `OVERLAPPING_SHELLS` / `SELF_INTERSECTION` checks and the pairwise
 ## assembly contact graph.
 

@@ -1,6 +1,6 @@
 ## Minimal f64 3D vector & transform math (zero dependencies, deterministic).
 ##
-## Port of `sculta-core/src/math.rs`.
+## Port of `drawingbadger-core/src/math.rs`.
 
 import std/[algorithm, math, strutils]
 

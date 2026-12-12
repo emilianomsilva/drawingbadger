@@ -1,6 +1,6 @@
 ## DFM audit: all 9 checks, scene clearance, AMS swaps, bed adhesion.
 ##
-## Ported/adapted from `sculta-print/src/dfm.rs` tests and
+## Ported/adapted from `drawingbadger-print/src/dfm.rs` tests and
 ## `tests/library_pipeline.rs::test_all_9_dfm_checks_pass_and_fail_e2e`.
 
 import std/[json, math, options, sets, strutils, tables, unittest]

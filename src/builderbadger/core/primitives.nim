@@ -1,6 +1,6 @@
 ## Watertight, manifold, semantically tagged primitive generators.
 ##
-## Port of `sculta-core/src/primitives.rs`. All primitives follow Z-up
+## Port of `drawingbadger-core/src/primitives.rs`. All primitives follow Z-up
 ## right-handed coordinates with exact outward winding.
 
 import std/[algorithm, math, options, strutils, unicode]
@@ -265,7 +265,7 @@ proc addSweepRings*(
   for k in 0..<segCount:
     let d = (path[(k + 1) mod n] - path[k]).normalized
     if d.lenSq < 1e-12:
-      raise newException(ScultaError, what & " path contains duplicate adjacent points")
+      raise newException(DrawingbadgerError, what & " path contains duplicate adjacent points")
     dirs.add(d)
   # `normal` turned by the minimal rotation from direction `from` to `to`.
   let turn = proc(normal, fromm, too: Vec3): Option[Vec3] =
@@ -312,7 +312,7 @@ proc addSweepRings*(
       let bisector = dIn + dirs[k]
       if 0.5 * bisector.len < MinMiterCos:
         raise newException(
-          ScultaError,
+          DrawingbadgerError,
           what & ": path turns back on itself at (" & rustFloat(origin.x) & ", " & rustFloat(origin.y) &
             ", " & rustFloat(origin.z) & "): a 180-degree turn has no miter joint (widen the U-turn with an extra point)",
         )
@@ -343,7 +343,7 @@ proc addSweepRings*(
         break
     if folded:
       raise newException(
-        ScultaError,
+        DrawingbadgerError,
         what & ": the segment from (" & rustFloat(a.x) & ", " & rustFloat(a.y) & ", " & rustFloat(a.z) & ") to (" &
           rustFloat(b.x) & ", " & rustFloat(b.y) & ", " & rustFloat(b.z) &
           ") is too short for the miter joints at its ends, so the sweep self-intersects (lengthen it, soften the turn or shrink the cross-section)",
@@ -357,10 +357,10 @@ proc addSweepRings*(
 ## Extrude a 2D polygon along Z in `[z0, z1]` into a watertight solid.
 func makeExtrude2d*(pts2dIn: seq[(float, float)], z0, z1: float, opId: uint32): PolyMesh =
   if pts2dIn.len < 3:
-    raise newException(ScultaError, "extrude_2d requires at least 3 2D points")
+    raise newException(DrawingbadgerError, "extrude_2d requires at least 3 2D points")
   if not z0.isFinite or not z1.isFinite or abs(z1 - z0) <= 1e-9:
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "extrude_2d requires |z1 - z0| > 0 (got z0=" & rustFloat(z0) & ", z1=" & rustFloat(z1) & ")")
   # Ensure CCW winding in XY.
   var area2 = 0.0
@@ -371,7 +371,7 @@ func makeExtrude2d*(pts2dIn: seq[(float, float)], z0, z1: float, opId: uint32): 
     area2 += x0 * y1 - x1 * y0
   if not area2.isFinite or abs(area2) <= 1e-12:
     raise newException(
-      ScultaError, "extrude_2d requires non-degenerate 2D polygon with positive area")
+      DrawingbadgerError, "extrude_2d requires non-degenerate 2D polygon with positive area")
   var pts = pts2dIn
   if area2 < 0.0:
     reverse(pts)
@@ -402,9 +402,9 @@ func makeExtrude2d*(pts2dIn: seq[(float, float)], z0, z1: float, opId: uint32): 
 func makePipe*(rOut, rIn, height: float, segsIn: int, opId: uint32): PolyMesh =
   if rOut <= 1e-6 or rIn <= 1e-6 or rIn >= rOut - 1e-6:
     raise newException(
-      ScultaError, "pipe requires 0 < r_in (" & rustFloat(rIn) & ") < r_out (" & rustFloat(rOut) & ")")
+      DrawingbadgerError, "pipe requires 0 < r_in (" & rustFloat(rIn) & ") < r_out (" & rustFloat(rOut) & ")")
   if height <= 1e-6:
-    raise newException(ScultaError, "pipe height must be positive")
+    raise newException(DrawingbadgerError, "pipe height must be positive")
   let segs = clamp(segsIn, 3, 128)
   let hz = height * 0.5
   result = newPolyMesh()
@@ -461,16 +461,16 @@ func makePipe*(rOut, rIn, height: float, segsIn: int, opId: uint32): PolyMesh =
 ## automatically closed to the Z axis at that Z.
 func makeRevolve*(profile: seq[(float, float)], segsIn: int, opId: uint32): PolyMesh =
   if profile.len < 2:
-    raise newException(ScultaError, "revolve profile requires at least 2 (r, z) points")
+    raise newException(DrawingbadgerError, "revolve profile requires at least 2 (r, z) points")
   for i, p in profile:
     if not p[0].isFinite or not p[1].isFinite:
       raise newException(
-        ScultaError, "revolve: profile point " & $i & " (" & rustFloat(p[0]) & ", " & rustFloat(p[1]) &
+        DrawingbadgerError, "revolve: profile point " & $i & " (" & rustFloat(p[0]) & ", " & rustFloat(p[1]) &
           ") is not finite")
   for i, p in profile:
     if p[0] < 0.0:
       raise newException(
-        ScultaError,
+        DrawingbadgerError,
         "revolve: profile point " & $i & " (" & rustFloat(p[0]) & ", " & rustFloat(p[1]) &
           ") has a negative radius; radii must be >= 0 (the profile is (r, z) on one side of the axis)")
   let segs = clamp(segsIn, 3, 128)
@@ -484,7 +484,7 @@ func makeRevolve*(profile: seq[(float, float)], segsIn: int, opId: uint32): Poly
         continue
     pts.add((r, p[1]))
   if pts.len < 2:
-    raise newException(ScultaError, "revolve profile collapsed to fewer than 2 distinct points")
+    raise newException(DrawingbadgerError, "revolve profile collapsed to fewer than 2 distinct points")
   let last = pts[^1]
   let closedLoop = hypot(pts[0][0] - last[0], pts[0][1] - last[1]) < 1e-7
   if closedLoop:
@@ -576,14 +576,14 @@ func makeRevolve*(profile: seq[(float, float)], segsIn: int, opId: uint32): Poly
 proc makeTube*(pointsIn: seq[Vec3], radius: float, ringSegsIn: int, closedIn: bool,
     opId: uint32): PolyMesh =
   if not radius.isFinite or radius <= 1e-9:
-    raise newException(ScultaError, "tube requires radius > 0 (got " & rustFloat(radius) & ")")
+    raise newException(DrawingbadgerError, "tube requires radius > 0 (got " & rustFloat(radius) & ")")
   if pointsIn.len < 2:
-    raise newException(ScultaError, "tube requires at least 2 path points")
+    raise newException(DrawingbadgerError, "tube requires at least 2 path points")
   if pointsIn.len > 256:
-    raise newException(ScultaError, "tube path exceeds maximum of 256 points")
+    raise newException(DrawingbadgerError, "tube path exceeds maximum of 256 points")
   for i, p in pointsIn:
     if not p.isFinite:
-      raise newException(ScultaError, "tube: path point " & $i & " is not finite")
+      raise newException(DrawingbadgerError, "tube: path point " & $i & " is not finite")
   # Repeated consecutive points carry no direction; a path returning to its
   # first point is a closed loop (no caps), not two overlapping ends.
   let sameTolSq = (radius * 1e-6) * (radius * 1e-6)
@@ -597,7 +597,7 @@ proc makeTube*(pointsIn: seq[Vec3], radius: float, ringSegsIn: int, closedIn: bo
     closed = true
   if cleaned.len < 2 or (closed and cleaned.len < 3):
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "tube: path has only " & $cleaned.len &
         " distinct point(s) after removing repeats (need 2, or 3 for a closed loop)")
   let points = cleaned
@@ -634,7 +634,7 @@ proc makeTube*(pointsIn: seq[Vec3], radius: float, ringSegsIn: int, closedIn: bo
   discard m.ensureOutwardWinding()
   if hasSelfIntersections(m):
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "tube: sweep self-intersects (the path folds back or turns tighter than radius " &
         rustFloat(radius) & " allows; widen the turn or reduce r)")
   # Tag each straight cylindrical tube segment and planar caps.
@@ -660,12 +660,12 @@ proc makeArcTube*(
     center: Vec3, rx, rz: float, startDeg, endDeg, tubeR: float,
     arcSegsIn, ringSegsIn: int, opId: uint32): PolyMesh =
   if not tubeR.isFinite or tubeR <= 1e-9:
-    raise newException(ScultaError, "arc_tube requires r > 0 (got " & rustFloat(tubeR) & ")")
+    raise newException(DrawingbadgerError, "arc_tube requires r > 0 (got " & rustFloat(tubeR) & ")")
   if not rx.isFinite or not rz.isFinite or (abs(rx) <= 1e-9 and abs(rz) <= 1e-9):
     raise newException(
-      ScultaError, "arc_tube requires non-zero rx or rz (got rx=" & rustFloat(rx) & ", rz=" & rustFloat(rz) & ")")
+      DrawingbadgerError, "arc_tube requires non-zero rx or rz (got rx=" & rustFloat(rx) & ", rz=" & rustFloat(rz) & ")")
   if not (endDeg - startDeg).isFinite or abs(endDeg - startDeg) <= 1e-6:
-    raise newException(ScultaError, "arc_tube requires non-zero angular span")
+    raise newException(DrawingbadgerError, "arc_tube requires non-zero angular span")
   let arcSegs = clamp(arcSegsIn, 4, 128)
   let ringSegs = clamp(ringSegsIn, 6, 64)
 
@@ -725,15 +725,15 @@ proc makeArcTube*(
 proc makeSweep*(profile2d: seq[(float, float)], path: seq[Vec3], closed: bool,
     opId: uint32): PolyMesh =
   if profile2d.len < 3:
-    raise newException(ScultaError, "sweep requires a 2D profile with at least 3 points")
+    raise newException(DrawingbadgerError, "sweep requires a 2D profile with at least 3 points")
   if path.len < 2:
-    raise newException(ScultaError, "sweep requires a 3D path with at least 2 points")
+    raise newException(DrawingbadgerError, "sweep requires a 3D path with at least 2 points")
   for p in profile2d:
     if not p[0].isFinite or not p[1].isFinite:
-      raise newException(ScultaError, "sweep profile contains non-finite coordinates")
+      raise newException(DrawingbadgerError, "sweep profile contains non-finite coordinates")
   for p in path:
     if not p.isFinite:
-      raise newException(ScultaError, "sweep path contains non-finite coordinates")
+      raise newException(DrawingbadgerError, "sweep path contains non-finite coordinates")
   # Ensure CCW profile in 2D.
   var area2 = 0.0
   let np = profile2d.len
@@ -743,7 +743,7 @@ proc makeSweep*(profile2d: seq[(float, float)], path: seq[Vec3], closed: bool,
     area2 += x0 * y1 - x1 * y0
   if not area2.isFinite or abs(area2) <= 1e-12:
     raise newException(
-      ScultaError, "sweep requires a non-degenerate 2D profile with non-zero area")
+      DrawingbadgerError, "sweep requires a non-degenerate 2D profile with non-zero area")
   var prof = profile2d
   if area2 < 0.0:
     reverse(prof)
@@ -777,10 +777,10 @@ proc makeSweep*(profile2d: seq[(float, float)], path: seq[Vec3], closed: bool,
 ## vertices, phase-aligned so vertex 0 stays at the original index 0.
 proc resampleClosed2d(ptsRaw: seq[(float, float)], n: int): seq[(float, float)] =
   if ptsRaw.len < 3:
-    raise newException(ScultaError, "loft profile requires at least 3 2D points")
+    raise newException(DrawingbadgerError, "loft profile requires at least 3 2D points")
   for p in ptsRaw:
     if not p[0].isFinite or not p[1].isFinite:
-      raise newException(ScultaError, "loft profile contains non-finite coordinates")
+      raise newException(DrawingbadgerError, "loft profile contains non-finite coordinates")
   var area2 = 0.0
   let m = ptsRaw.len
   for i in 0..<m:
@@ -808,7 +808,7 @@ proc resampleClosed2d(ptsRaw: seq[(float, float)], n: int): seq[(float, float)] 
     total += hypot(b[0] - a[0], b[1] - a[1])
     cum[i + 1] = total
   if total < 1e-9:
-    raise newException(ScultaError, "loft profile has zero perimeter")
+    raise newException(DrawingbadgerError, "loft profile has zero perimeter")
   var sampled: seq[(float, float)] = @[]
   var seg = 0
   for k in 0..<n:
@@ -889,20 +889,20 @@ proc makeLoftExt*(
     opId: uint32,
 ): PolyMesh =
   if sections.len < 2:
-    raise newException(ScultaError, "loft requires at least 2 (z, profile) sections")
+    raise newException(DrawingbadgerError, "loft requires at least 2 (z, profile) sections")
   if not thickness.isFinite or thickness < 0.0:
     raise newException(
-      ScultaError, "loft thickness must be finite and >= 0 (got " & rustFloat(thickness) & ")")
+      DrawingbadgerError, "loft thickness must be finite and >= 0 (got " & rustFloat(thickness) & ")")
   for s in sections:
     if not s[0].isFinite:
-      raise newException(ScultaError, "loft section z elevation must be finite")
+      raise newException(DrawingbadgerError, "loft section z elevation must be finite")
   let segs = clamp(segsIn, 8, 128)
   var ordered = sections
   ordered.sort(proc(a, b: (float, seq[(float, float)])): int = totalCmp(a[0], b[0]))
   for i in 1..<ordered.len:
     if ordered[i - 1][0] == ordered[i][0]:
       raise newException(
-        ScultaError,
+        DrawingbadgerError,
         "loft requires distinct section elevations (z=" & rustFloat(ordered[i][0]) & " is repeated)")
 
   var rings2d: seq[(float, seq[(float, float)])] = @[]
@@ -1014,27 +1014,27 @@ proc makeSheet*(grid: seq[seq[Vec3]], thickness: float, wrapU: bool,
     opId: uint32): PolyMesh =
   let rows = grid.len
   if rows < 2:
-    raise newException(ScultaError, "sheet requires at least 2 rows of 3D points")
+    raise newException(DrawingbadgerError, "sheet requires at least 2 rows of 3D points")
   let cols = grid[0].len
   let minCols = if wrapU: 3 else: 2
   if cols < minCols:
     raise newException(
-      ScultaError, "sheet requires at least " & $minCols & " columns per row (got " &
+      DrawingbadgerError, "sheet requires at least " & $minCols & " columns per row (got " &
         $cols & ")")
   if rows * cols > 65_536:
     raise newException(
-      ScultaError, "sheet grid too large (" & $rows & "x" & $cols & " > 65536 vertices)")
+      DrawingbadgerError, "sheet grid too large (" & $rows & "x" & $cols & " > 65536 vertices)")
   for r, row in grid:
     if row.len != cols:
       raise newException(
-        ScultaError, "sheet row " & $r & " has " & $row.len &
+        DrawingbadgerError, "sheet row " & $r & " has " & $row.len &
           " points, expected uniform " & $cols)
     for p in row:
       if not p.x.isFinite or not p.y.isFinite or not p.z.isFinite:
-        raise newException(ScultaError, "sheet grid contains non-finite coordinates")
+        raise newException(DrawingbadgerError, "sheet grid contains non-finite coordinates")
   if not thickness.isFinite or thickness <= 1e-6:
     raise newException(
-      ScultaError, "sheet thickness must be finite and > 0 (got " & rustFloat(thickness) & ")")
+      DrawingbadgerError, "sheet thickness must be finite and > 0 (got " & rustFloat(thickness) & ")")
 
   let nU = if wrapU: cols else: cols - 1
   var normals = newSeq[seq[Vec3]](rows)
@@ -1132,11 +1132,11 @@ func makeThread*(rMinor, rMajor, pitch, turns: float, segsPerTurnIn: int,
     opId: uint32): PolyMesh =
   if not rMinor.isFinite or not rMajor.isFinite or rMinor <= 1e-5 or
       rMajor <= rMinor + 1e-5:
-    raise newException(ScultaError, "thread requires finite 0 < r_minor < r_major")
+    raise newException(DrawingbadgerError, "thread requires finite 0 < r_minor < r_major")
   if not pitch.isFinite or not turns.isFinite or pitch <= 1e-5 or turns <= 0.25:
-    raise newException(ScultaError, "thread requires finite pitch > 0 and turns > 0.25")
+    raise newException(DrawingbadgerError, "thread requires finite pitch > 0 and turns > 0.25")
   if not (pitch * turns).isFinite or pitch * turns > 1e9 or rMajor > 1e9:
-    raise newException(ScultaError, "thread dimensions exceed finite geometric bounds")
+    raise newException(DrawingbadgerError, "thread dimensions exceed finite geometric bounds")
   let segs = clamp(segsPerTurnIn, 12, 96)
   let height = pitch * turns
   let nRings = threadRingCount(turns)
@@ -1261,11 +1261,11 @@ func escapeDefaultRune(r: Rune): string =
 
 proc makeText3d*(text: string, height, depth: float, opId: uint32): PolyMesh =
   if text.strip().len == 0:
-    raise newException(ScultaError, "text3d requires non-empty text")
+    raise newException(DrawingbadgerError, "text3d requires non-empty text")
   if text.runeLen > 64:
-    raise newException(ScultaError, "text3d exceeds maximum of 64 characters")
+    raise newException(DrawingbadgerError, "text3d exceeds maximum of 64 characters")
   if not height.isFinite or not depth.isFinite or height <= 1e-5 or depth <= 1e-5:
-    raise newException(ScultaError, "text3d height and depth must be positive")
+    raise newException(DrawingbadgerError, "text3d height and depth must be positive")
 
   # Iterate Unicode scalar values, exactly like Rust's `text.chars()`.
   var chars: seq[Rune] = @[]
@@ -1286,7 +1286,7 @@ proc makeText3d*(text: string, height, depth: float, opId: uint32): PolyMesh =
       else:
         list.add("'" & $c & "'")
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "text3d: unsupported character(s) " & list.join(" ") &
         " (the built-in font has A-Z, 0-9, space and - . _ : only)")
 
@@ -1318,6 +1318,6 @@ proc makeText3d*(text: string, height, depth: float, opId: uint32): PolyMesh =
         bar.translate(vec3(cx, cy, depth * 0.5))
         outp.appendMesh(bar)
   if outp.faces.len == 0:
-    raise newException(ScultaError, "text3d produced no visible glyphs")
+    raise newException(DrawingbadgerError, "text3d produced no visible glyphs")
   outp.tagAllFaces("text")
   outp

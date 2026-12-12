@@ -1,6 +1,6 @@
 ## Print error hierarchy.
 ##
-## Port of the `PrintError` enum in `sculta-print/src/lib.rs`. Rust models
+## Port of the `PrintError` enum in `drawingbadger-print/src/lib.rs`. Rust models
 ## failures with `Result`; the Nim port uses a typed exception hierarchy
 ## caught at the CLI/MCP boundary. Message text matches the Rust
 ## `thiserror` variants exactly:
@@ -12,7 +12,7 @@
 ##   Render          -> "render error: <detail>"
 ##   Export          -> "export error: <detail>"
 ##   Scene           -> "scene error: <detail>" (core SceneError text)
-##   Lang            -> "sculta-lang evaluation error: <detail>"
+##   Lang            -> "drawingbadger-lang evaluation error: <detail>"
 ##   Io              -> "I/O error: <detail>"
 
 import ../core/errors
@@ -56,13 +56,13 @@ func scenePrintError*(detail: string) {.noreturn.} =
   raise newException(ScenePrintError, "scene error: " & detail)
 
 func langError*(detail: string) {.noreturn.} =
-  raise newException(LangPrintError, "sculta-lang evaluation error: " & detail)
+  raise newException(LangPrintError, "drawingbadger-lang evaluation error: " & detail)
 
 func ioError*(detail: string) {.noreturn.} =
   raise newException(IoPrintError, "I/O error: " & detail)
 
-## Wrap a core `ScultaError` (scene/lang/import/export failures) the way the
+## Wrap a core `DrawingbadgerError` (scene/lang/import/export failures) the way the
 ## Rust `#[from]` conversions do. Kept for boundary use in `lib.nim`; the
 ## direct constructors above are preferred inside the print modules.
-func wrapScene*(e: ref ScultaError): ref ScenePrintError =
+func wrapScene*(e: ref DrawingbadgerError): ref ScenePrintError =
   newException(ScenePrintError, "scene error: " & e.msg)

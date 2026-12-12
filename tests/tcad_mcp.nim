@@ -1,9 +1,9 @@
 ## JSON-RPC 2.0 MCP tool dispatch and filesystem root limiting.
 ##
-## Ported from `sculta-cad/tests/cad_pipeline.rs`
+## Ported from `drawingbadger-cad/tests/cad_pipeline.rs`
 ## (`mcp_jsonrpc_lists_tools_and_executes_cad_calls` and
 ## `mcp_root_limits_reads_writes_and_load`). Cases that need the unported
-## Sculta-Pipe evaluator are exercised through an injected stub evaluator.
+## Drawingbadger-Pipe evaluator are exercised through an injected stub evaluator.
 
 import std/[algorithm, json, options, os, strutils, unittest]
 import builderbadger/cad/mcp
@@ -45,7 +45,7 @@ suite "MCP JSON-RPC":
     let initResp = handleRequest(%*{
       "jsonrpc": "2.0", "id": 1, "method": "initialize"}).get
     check initResp["result"]["protocolVersion"].getStr == "2024-11-05"
-    check initResp["result"]["serverInfo"]["name"].getStr == "sculta-cad"
+    check initResp["result"]["serverInfo"]["name"].getStr == "drawingbadger-cad"
     let ping = handleRequest(%*{"jsonrpc": "2.0", "id": 2, "method": "ping"}).get
     check ping["result"] == newJObject()
 
@@ -204,7 +204,7 @@ END-ISO-10303-21;
         "overrides": {"x": 6.0},
       })
     check isErr
-    check text.contains("sculta-lang evaluation error:")
+    check text.contains("drawingbadger-lang evaluation error:")
     check text.contains("unknown pipeline op 'nosuchop'")
 
   test "cad_params extracts a schema without evaluating":
@@ -287,13 +287,13 @@ suite "MCP filesystem roots":
     check parseMcpRootArgs(["--root", tmp], none(string)).len == 1
     check parseMcpRootArgs(["--root=" & tmp], none(string)).len == 1
     check parseMcpRootArgs([], some(tmp)).len == 1
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard parseMcpRootArgs(["--roots", tmp], none(string))
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard parseMcpRootArgs(["--root"], none(string))
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard parseMcpRootArgs(["--root="], none(string))
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard parseMcpRootArgs([], some(":"))
 
   test "reads, writes and loads are limited to the roots":
@@ -306,7 +306,7 @@ suite "MCP filesystem roots":
     let tet = "v 0 0 0\nv 10 0 0\nv 0 10 0\nv 0 0 10\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n"
     writeFile(root / "tet.obj", tet)
     writeFile(outside / "tet.obj", tet)
-    writeFile(outside / "part.sculta", "p = box(10, 10, 10)\n")
+    writeFile(outside / "part.drawingbadger", "p = box(10, 10, 10)\n")
     writeFile(outside / "part.step", "ISO-10303-21;\nEND-ISO-10303-21;\n")
     let roots = @[canonicalPath(root)]
     let script = "p = box(10, 10, 10)"
@@ -314,7 +314,7 @@ suite "MCP filesystem roots":
     let refused = [
       call("cad_params", %*{"input": script, "out": outside / "a.glb"}, roots),
       call("cad_params", %*{"input": script, "out": root / "../outside/b.glb"}, roots),
-      call("cad_params", %*{"input": outside / "part.sculta", "out": root / "c.glb"}, roots),
+      call("cad_params", %*{"input": outside / "part.drawingbadger", "out": root / "c.glb"}, roots),
       call("cad_import_step", %*{"input": outside / "part.step", "out": root / "d.glb"}, roots),
       call("cad_import_step", %*{"input": "ISO-10303-21;\nEND-ISO-10303-21;", "out": outside / "e.glb"}, roots),
       call("cad_inspect_step", %*{"input": outside / "part.step"}, roots),
@@ -343,7 +343,7 @@ suite "MCP filesystem roots":
     for _, f in walkDir(outside):
       outsideFiles.add(extractFilename(f))
     outsideFiles.sort()
-    check outsideFiles == @["part.sculta", "part.step", "tet.obj"]
+    check outsideFiles == @["part.drawingbadger", "part.step", "tet.obj"]
     var rootEntries = 0
     for _ in walkDir(root):
       inc rootEntries

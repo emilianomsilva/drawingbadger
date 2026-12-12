@@ -102,12 +102,12 @@ suite "spatial":
     var raised = false
     try:
       m.alignMesh('q', "min", 0.0)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
     raised = false
     try:
       m.alignMesh('x', "nope", 0.0)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised

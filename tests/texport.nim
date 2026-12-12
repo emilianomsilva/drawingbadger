@@ -28,7 +28,7 @@ suite "export":
     let bytes = writeGlbBytes(m, true)
     let (root, _, binLen) = glbParts(bytes)
     check root["asset"]["version"].getStr == "2.0"
-    check root["asset"]["extras"]["sculta_yup"].getBool
+    check root["asset"]["extras"]["drawingbadger_yup"].getBool
     check root["meshes"][0]["primitives"].len == 1
     check root["accessors"].len == 3
     check root["bufferViews"].len == 3
@@ -81,7 +81,7 @@ suite "export":
     var s = newString(raw.len)
     for i, b in raw:
       s[i] = char(b)
-    check s.startsWith("# Exported by sculta-core 0.4\n")
+    check s.startsWith("# Exported by drawingbadger-core 0.1.0\n")
     check s.count('v') >= 8
     var vLines = 0
     var fLines = 0

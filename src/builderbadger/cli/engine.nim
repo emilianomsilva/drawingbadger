@@ -1,4 +1,4 @@
-## Script evaluation adapter for the `sculta` CLI.
+## Script evaluation adapter for the `drawingbadger` CLI.
 ##
 ## Mirrors `eval_script_typed` in the reference CLI driver: build a scene with
 ## the CLI settings, evaluate transactionally in the chosen dialect, then

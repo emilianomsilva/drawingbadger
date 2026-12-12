@@ -5,16 +5,16 @@
 ## there. This layer instead mirrors every session procedure of
 ## `session.nim` with JS-native `string`/`int32` parameters, reusing the
 ## same result-buffer protocol: each call returns the result length
-## (`sculta_result_len`), `sculta_result_is_err` reports errors, and the
-## host reads the payload through the JS-only `sculta_result_string`
-## accessor (the C-ABI equivalent is `sculta_result_ptr` + length).
+## (`drawingbadger_result_len`), `drawingbadger_result_is_err` reports errors, and the
+## host reads the payload through the JS-only `drawingbadger_result_string`
+## accessor (the C-ABI equivalent is `drawingbadger_result_ptr` + length).
 ##
-## Exported JS names match the Rust C symbols exactly (`sculta_spec`,
-## `sculta_session_new`, ...) with two documented exceptions:
+## Exported JS names match the Rust C symbols exactly (`drawingbadger_spec`,
+## `drawingbadger_session_new`, ...) with two documented exceptions:
 ##
-## - `sculta_alloc`, `sculta_dealloc` and `sculta_result_ptr` have no JS
+## - `drawingbadger_alloc`, `drawingbadger_dealloc` and `drawingbadger_result_ptr` have no JS
 ##   counterpart (no pointers exist in the JS backend).
-## - `sculta_session_eval_with_unit` takes an extra `hasUnit` flag
+## - `drawingbadger_session_eval_with_unit` takes an extra `hasUnit` flag
 ##   because JS `null` vs `""` cannot be distinguished through a Nim
 ##   `string` parameter; `hasUnit == 0` is the null unit pointer.
 ##
@@ -25,8 +25,8 @@
 ##       --outdir:build/agent-wasm-js src/builderbadger/wasm/js_bindings.nim
 ##
 ## then `require()` the emitted `.js` from Node or load it as a browser
-## `<script>`; the exports object is also assigned to `globalThis.ScultaWasm`.
-## Asset bytes passed to `sculta_session_insert_asset` travel as a Nim
+## `<script>`; the exports object is also assigned to `globalThis.DrawingbadgerWasm`.
+## Asset bytes passed to `drawingbadger_session_insert_asset` travel as a Nim
 ## string, i.e. a JS (UTF-16) string: bytes above 127 must be smuggled as
 ## `\u00XX` code points (latin-1 style) to survive the round trip. This is
 ## a JS-backend limitation, not present in the C-ABI layer.
@@ -42,171 +42,171 @@ proc i32Of(x: uint32): int32 {.inline.} =
   int32(x)
 
 # ---------------------------------------------------------------------------
-# Result accessors (JS names match the C ABI; `sculta_result_string` is
-# JS-only because JS cannot dereference `sculta_result_ptr`)
+# Result accessors (JS names match the C ABI; `drawingbadger_result_string` is
+# JS-only because JS cannot dereference `drawingbadger_result_ptr`)
 # ---------------------------------------------------------------------------
 
-proc scultaSpecJs*(dialect: int32, gbnf: int32): int32 {.
-    exportc: "sculta_spec".} =
-  i32Of(scultaSpec(u32Of(dialect), u32Of(gbnf)))
+proc drawingbadgerSpecJs*(dialect: int32, gbnf: int32): int32 {.
+    exportc: "drawingbadger_spec".} =
+  i32Of(drawingbadgerSpec(u32Of(dialect), u32Of(gbnf)))
 
-proc scultaSpecTopicJs*(topic: string): int32 {.
-    exportc: "sculta_spec_topic".} =
-  i32Of(scultaSpecTopic(topic))
+proc drawingbadgerSpecTopicJs*(topic: string): int32 {.
+    exportc: "drawingbadger_spec_topic".} =
+  i32Of(drawingbadgerSpecTopic(topic))
 
-proc scultaResultLenJs*(): int32 {.exportc: "sculta_result_len".} =
-  i32Of(scultaResultLen())
+proc drawingbadgerResultLenJs*(): int32 {.exportc: "drawingbadger_result_len".} =
+  i32Of(drawingbadgerResultLen())
 
-proc scultaResultIsErrJs*(): int32 {.exportc: "sculta_result_is_err".} =
-  i32Of(scultaResultIsErr())
+proc drawingbadgerResultIsErrJs*(): int32 {.exportc: "drawingbadger_result_is_err".} =
+  i32Of(drawingbadgerResultIsErr())
 
 ## JS-only: the current result buffer as a string (binary-safe in the
 ## latin-1 sense described in the module header).
-proc scultaResultStringJs*(): string {.exportc: "sculta_result_string".} =
+proc drawingbadgerResultStringJs*(): string {.exportc: "drawingbadger_result_string".} =
   resultString()
 
 # ---------------------------------------------------------------------------
 # Sessions
 # ---------------------------------------------------------------------------
 
-proc scultaSessionNewJs*(): int32 {.exportc: "sculta_session_new".} =
-  i32Of(scultaSessionNew())
+proc drawingbadgerSessionNewJs*(): int32 {.exportc: "drawingbadger_session_new".} =
+  i32Of(drawingbadgerSessionNew())
 
-proc scultaSessionSetUnitJs*(id: int32, unitStr: string): int32 {.
-    exportc: "sculta_session_set_unit".} =
-  i32Of(scultaSessionSetUnit(u32Of(id), unitStr))
+proc drawingbadgerSessionSetUnitJs*(id: int32, unitStr: string): int32 {.
+    exportc: "drawingbadger_session_set_unit".} =
+  i32Of(drawingbadgerSessionSetUnit(u32Of(id), unitStr))
 
-proc scultaSessionFreeJs*(id: int32) {.exportc: "sculta_session_free".} =
-  scultaSessionFree(u32Of(id))
+proc drawingbadgerSessionFreeJs*(id: int32) {.exportc: "drawingbadger_session_free".} =
+  drawingbadgerSessionFree(u32Of(id))
 
-proc scultaSessionInsertAssetJs*(
+proc drawingbadgerSessionInsertAssetJs*(
     id: int32, name: string, data: string): int32 {.
-    exportc: "sculta_session_insert_asset".} =
-  i32Of(scultaSessionInsertAsset(u32Of(id), name, strToBytes(data)))
+    exportc: "drawingbadger_session_insert_asset".} =
+  i32Of(drawingbadgerSessionInsertAsset(u32Of(id), name, strToBytes(data)))
 
-proc scultaSessionEvalJs*(
+proc drawingbadgerSessionEvalJs*(
     id: int32, code: string, dialect: int32, strict: int32): int32 {.
-    exportc: "sculta_session_eval".} =
-  i32Of(scultaSessionEval(u32Of(id), code, u32Of(dialect), u32Of(strict)))
+    exportc: "drawingbadger_session_eval".} =
+  i32Of(drawingbadgerSessionEval(u32Of(id), code, u32Of(dialect), u32Of(strict)))
 
-proc scultaSessionEvalWithUnitJs*(
+proc drawingbadgerSessionEvalWithUnitJs*(
     id: int32, code: string, dialect: int32, strict: int32,
     hasUnit: int32, unitStr: string): int32 {.
-    exportc: "sculta_session_eval_with_unit".} =
+    exportc: "drawingbadger_session_eval_with_unit".} =
   let unit =
     if hasUnit == 0: none(string) else: some(unitStr)
-  i32Of(scultaSessionEvalWithUnit(
+  i32Of(drawingbadgerSessionEvalWithUnit(
     u32Of(id), code, u32Of(dialect), u32Of(strict), unit))
 
-proc scultaSessionInspectJs*(id: int32): int32 {.
-    exportc: "sculta_session_inspect".} =
-  i32Of(scultaSessionInspect(u32Of(id)))
+proc drawingbadgerSessionInspectJs*(id: int32): int32 {.
+    exportc: "drawingbadger_session_inspect".} =
+  i32Of(drawingbadgerSessionInspect(u32Of(id)))
 
-proc scultaSessionInspectPartJs*(id: int32, part: string): int32 {.
-    exportc: "sculta_session_inspect_part".} =
-  i32Of(scultaSessionInspectPart(u32Of(id), part))
+proc drawingbadgerSessionInspectPartJs*(id: int32, part: string): int32 {.
+    exportc: "drawingbadger_session_inspect_part".} =
+  i32Of(drawingbadgerSessionInspectPart(u32Of(id), part))
 
-proc scultaSessionSyncStatusJs*(id: int32): int32 {.
-    exportc: "sculta_session_sync_status".} =
-  i32Of(scultaSessionSyncStatus(u32Of(id)))
+proc drawingbadgerSessionSyncStatusJs*(id: int32): int32 {.
+    exportc: "drawingbadger_session_sync_status".} =
+  i32Of(drawingbadgerSessionSyncStatus(u32Of(id)))
 
-proc scultaSessionLintJs*(id: int32, includeRawBox: int32): int32 {.
-    exportc: "sculta_session_lint".} =
-  i32Of(scultaSessionLint(u32Of(id), u32Of(includeRawBox)))
+proc drawingbadgerSessionLintJs*(id: int32, includeRawBox: int32): int32 {.
+    exportc: "drawingbadger_session_lint".} =
+  i32Of(drawingbadgerSessionLint(u32Of(id), u32Of(includeRawBox)))
 
-proc scultaSessionTxJs*(
+proc drawingbadgerSessionTxJs*(
     id: int32, action: string, tag: string): int32 {.
-    exportc: "sculta_session_tx".} =
-  i32Of(scultaSessionTx(u32Of(id), action, tag))
+    exportc: "drawingbadger_session_tx".} =
+  i32Of(drawingbadgerSessionTx(u32Of(id), action, tag))
 
-proc scultaSessionExportJs*(
+proc drawingbadgerSessionExportJs*(
     id: int32, ext: string, part: string, size: int32): int32 {.
-    exportc: "sculta_session_export".} =
-  i32Of(scultaSessionExport(u32Of(id), ext, part, u32Of(size)))
+    exportc: "drawingbadger_session_export".} =
+  i32Of(drawingbadgerSessionExport(u32Of(id), ext, part, u32Of(size)))
 
-proc scultaSessionExportSceneJs*(id: int32): int32 {.
-    exportc: "sculta_session_export_scene".} =
-  i32Of(scultaSessionExportScene(u32Of(id)))
+proc drawingbadgerSessionExportSceneJs*(id: int32): int32 {.
+    exportc: "drawingbadger_session_export_scene".} =
+  i32Of(drawingbadgerSessionExportScene(u32Of(id)))
 
-proc scultaSessionExportSceneFormatJs*(id: int32, ext: string): int32 {.
-    exportc: "sculta_session_export_scene_format".} =
-  i32Of(scultaSessionExportSceneFormat(u32Of(id), ext))
+proc drawingbadgerSessionExportSceneFormatJs*(id: int32, ext: string): int32 {.
+    exportc: "drawingbadger_session_export_scene_format".} =
+  i32Of(drawingbadgerSessionExportSceneFormat(u32Of(id), ext))
 
-proc scultaSessionExportPngViewJs*(
+proc drawingbadgerSessionExportPngViewJs*(
     id: int32, part: string, view: string, size: int32): int32 {.
-    exportc: "sculta_session_export_png_view".} =
-  i32Of(scultaSessionExportPngView(u32Of(id), part, view, u32Of(size)))
+    exportc: "drawingbadger_session_export_png_view".} =
+  i32Of(drawingbadgerSessionExportPngView(u32Of(id), part, view, u32Of(size)))
 
-proc scultaSessionExportScenePngJs*(id: int32, size: int32): int32 {.
-    exportc: "sculta_session_export_scene_png".} =
-  i32Of(scultaSessionExportScenePng(u32Of(id), u32Of(size)))
+proc drawingbadgerSessionExportScenePngJs*(id: int32, size: int32): int32 {.
+    exportc: "drawingbadger_session_export_scene_png".} =
+  i32Of(drawingbadgerSessionExportScenePng(u32Of(id), u32Of(size)))
 
-proc scultaSessionExportViewPngJs*(
+proc drawingbadgerSessionExportViewPngJs*(
     id: int32, part: string, size: int32, view: string,
     isScene: int32): int32 {.
-    exportc: "sculta_session_export_view_png".} =
-  i32Of(scultaSessionExportViewPng(
+    exportc: "drawingbadger_session_export_view_png".} =
+  i32Of(drawingbadgerSessionExportViewPng(
     u32Of(id), part, u32Of(size), view, u32Of(isScene)))
 
-proc scultaSessionExportScenePngViewJs*(
+proc drawingbadgerSessionExportScenePngViewJs*(
     id: int32, view: string, size: int32): int32 {.
-    exportc: "sculta_session_export_scene_png_view".} =
-  i32Of(scultaSessionExportScenePngView(u32Of(id), view, u32Of(size)))
+    exportc: "drawingbadger_session_export_scene_png_view".} =
+  i32Of(drawingbadgerSessionExportScenePngView(u32Of(id), view, u32Of(size)))
 
-proc scultaSessionMarkRenderedJs*(id: int32): int32 {.
-    exportc: "sculta_session_mark_rendered".} =
-  i32Of(scultaSessionMarkRendered(u32Of(id)))
+proc drawingbadgerSessionMarkRenderedJs*(id: int32): int32 {.
+    exportc: "drawingbadger_session_mark_rendered".} =
+  i32Of(drawingbadgerSessionMarkRendered(u32Of(id)))
 
-proc scultaSessionExportSceneSvgJs*(id: int32): int32 {.
-    exportc: "sculta_session_export_scene_svg".} =
-  i32Of(scultaSessionExportSceneSvg(u32Of(id)))
+proc drawingbadgerSessionExportSceneSvgJs*(id: int32): int32 {.
+    exportc: "drawingbadger_session_export_scene_svg".} =
+  i32Of(drawingbadgerSessionExportSceneSvg(u32Of(id)))
 
-proc scultaSessionInvariantsJs*(id: int32, part: string): int32 {.
-    exportc: "sculta_session_invariants".} =
-  i32Of(scultaSessionInvariants(u32Of(id), part))
+proc drawingbadgerSessionInvariantsJs*(id: int32, part: string): int32 {.
+    exportc: "drawingbadger_session_invariants".} =
+  i32Of(drawingbadgerSessionInvariants(u32Of(id), part))
 
-proc scultaSessionFeaturesJs*(id: int32, part: string): int32 {.
-    exportc: "sculta_session_features".} =
-  i32Of(scultaSessionFeatures(u32Of(id), part))
+proc drawingbadgerSessionFeaturesJs*(id: int32, part: string): int32 {.
+    exportc: "drawingbadger_session_features".} =
+  i32Of(drawingbadgerSessionFeatures(u32Of(id), part))
 
 # ---------------------------------------------------------------------------
 # JS module surface (CommonJS + global), JS target only
 # ---------------------------------------------------------------------------
 
 when defined(js):
-  proc exposeScultaWasm() =
+  proc exposeDrawingbadgerWasm() =
     {.emit: """
-globalThis.ScultaWasm = {
-  sculta_spec: sculta_spec,
-  sculta_spec_topic: sculta_spec_topic,
-  sculta_result_len: sculta_result_len,
-  sculta_result_is_err: sculta_result_is_err,
-  sculta_result_string: sculta_result_string,
-  sculta_session_new: sculta_session_new,
-  sculta_session_set_unit: sculta_session_set_unit,
-  sculta_session_free: sculta_session_free,
-  sculta_session_insert_asset: sculta_session_insert_asset,
-  sculta_session_eval: sculta_session_eval,
-  sculta_session_eval_with_unit: sculta_session_eval_with_unit,
-  sculta_session_inspect: sculta_session_inspect,
-  sculta_session_inspect_part: sculta_session_inspect_part,
-  sculta_session_sync_status: sculta_session_sync_status,
-  sculta_session_lint: sculta_session_lint,
-  sculta_session_tx: sculta_session_tx,
-  sculta_session_export: sculta_session_export,
-  sculta_session_export_scene: sculta_session_export_scene,
-  sculta_session_export_scene_format: sculta_session_export_scene_format,
-  sculta_session_export_png_view: sculta_session_export_png_view,
-  sculta_session_export_scene_png: sculta_session_export_scene_png,
-  sculta_session_export_view_png: sculta_session_export_view_png,
-  sculta_session_export_scene_png_view: sculta_session_export_scene_png_view,
-  sculta_session_mark_rendered: sculta_session_mark_rendered,
-  sculta_session_export_scene_svg: sculta_session_export_scene_svg,
-  sculta_session_invariants: sculta_session_invariants,
-  sculta_session_features: sculta_session_features
+globalThis.DrawingbadgerWasm = {
+  drawingbadger_spec: drawingbadger_spec,
+  drawingbadger_spec_topic: drawingbadger_spec_topic,
+  drawingbadger_result_len: drawingbadger_result_len,
+  drawingbadger_result_is_err: drawingbadger_result_is_err,
+  drawingbadger_result_string: drawingbadger_result_string,
+  drawingbadger_session_new: drawingbadger_session_new,
+  drawingbadger_session_set_unit: drawingbadger_session_set_unit,
+  drawingbadger_session_free: drawingbadger_session_free,
+  drawingbadger_session_insert_asset: drawingbadger_session_insert_asset,
+  drawingbadger_session_eval: drawingbadger_session_eval,
+  drawingbadger_session_eval_with_unit: drawingbadger_session_eval_with_unit,
+  drawingbadger_session_inspect: drawingbadger_session_inspect,
+  drawingbadger_session_inspect_part: drawingbadger_session_inspect_part,
+  drawingbadger_session_sync_status: drawingbadger_session_sync_status,
+  drawingbadger_session_lint: drawingbadger_session_lint,
+  drawingbadger_session_tx: drawingbadger_session_tx,
+  drawingbadger_session_export: drawingbadger_session_export,
+  drawingbadger_session_export_scene: drawingbadger_session_export_scene,
+  drawingbadger_session_export_scene_format: drawingbadger_session_export_scene_format,
+  drawingbadger_session_export_png_view: drawingbadger_session_export_png_view,
+  drawingbadger_session_export_scene_png: drawingbadger_session_export_scene_png,
+  drawingbadger_session_export_view_png: drawingbadger_session_export_view_png,
+  drawingbadger_session_export_scene_png_view: drawingbadger_session_export_scene_png_view,
+  drawingbadger_session_mark_rendered: drawingbadger_session_mark_rendered,
+  drawingbadger_session_export_scene_svg: drawingbadger_session_export_scene_svg,
+  drawingbadger_session_invariants: drawingbadger_session_invariants,
+  drawingbadger_session_features: drawingbadger_session_features
 };
-if (typeof module !== 'undefined' && module.exports) { module.exports = globalThis.ScultaWasm; }
+if (typeof module !== 'undefined' && module.exports) { module.exports = globalThis.DrawingbadgerWasm; }
 """.}
     discard
 
-  exposeScultaWasm()
+  exposeDrawingbadgerWasm()

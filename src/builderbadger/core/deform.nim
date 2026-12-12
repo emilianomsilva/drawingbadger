@@ -1,6 +1,6 @@
 ## Mesh modifiers.
 ##
-## Port of `sculta-core/src/deform.rs`:
+## Port of `drawingbadger-core/src/deform.rs`:
 ## - True normal-offset `solidifyMesh` (angle-weighted vertex pseudonormals +
 ##   miter clamping)
 ## - Non-linear deformers: `deformSimple` (bend, twist, taper), `deformCurve`,
@@ -101,9 +101,9 @@ proc solidifyMesh*(
     opId: uint32,
 ): PolyMesh =
   if abs(thickness) < 1e-9:
-    raise newException(ScultaError, "solidify thickness must be non-zero")
+    raise newException(DrawingbadgerError, "solidify thickness must be non-zero")
   if m.faces.len == 0 or m.verts.len == 0:
-    raise newException(ScultaError, "solidify: empty mesh")
+    raise newException(DrawingbadgerError, "solidify: empty mesh")
 
   let bb = m.aabb()
   let zTol = fmax(1e-4 * bb.size.z, 1e-9)
@@ -127,11 +127,11 @@ proc solidifyMesh*(
     keepFaces.add(fi)
   if openTop and skippedTop == 0:
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "open_top=true found no flat top face to open (cut a flat top first or pass open_top=false)",
     )
   if keepFaces.len == 0:
-    raise newException(ScultaError, "solidify: no faces left after removing top")
+    raise newException(DrawingbadgerError, "solidify: no faces left after removing top")
 
   # Angle-weighted vertex pseudonormals & even-thickness miter scale factor.
   let nv = m.verts.len
@@ -253,7 +253,7 @@ proc solidifyMesh*(
       let inN = outp.faceNormal(ifi)
       if outN.dot(origN) <= 1e-4:
         raise newException(
-          ScultaError,
+          DrawingbadgerError,
           "solidify thickness (" & rustFloat(thickness) &
             ") inverts outer offset faces / self-intersects; reduce thickness",
         )
@@ -268,7 +268,7 @@ proc solidifyMesh*(
           if trimmed.isSome:
             return trimmed.get
         raise newException(
-          ScultaError,
+          DrawingbadgerError,
           "solidify thickness (" & rustFloat(thickness) &
             ") inverts offset faces / self-intersects; reduce thickness",
         )
@@ -296,7 +296,7 @@ proc solidifyMesh*(
   discard outp.ensureOutwardWinding()
   if outp.faces.len <= 8_000 and hasSelfIntersections(outp):
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "solidify thickness (" & rustFloat(thickness) &
         ") produces a self-intersecting shell; reduce thickness",
     )
@@ -768,7 +768,7 @@ func checkAxis(axis: char) =
   of 'x', 'y', 'z':
     discard
   else:
-    raise newException(ScultaError, "invalid deform axis '" & $axis & "' (use x, y, z)")
+    raise newException(DrawingbadgerError, "invalid deform axis '" & $axis & "' (use x, y, z)")
 
 ## Non-linear Simple Deform modifiers (`bend`, `twist`, `taper`) matching
 ## Blender's SimpleDeform math.
@@ -783,7 +783,7 @@ proc deformSimple*(
 ): PolyMesh =
   checkAxis(axis)
   if m.faces.len == 0:
-    raise newException(ScultaError, "deform: empty mesh")
+    raise newException(DrawingbadgerError, "deform: empty mesh")
   let mLow = mode.toLowerAscii
   let autoSteps =
     if subdivs > 0: clamp(subdivs, 2, 24)
@@ -858,7 +858,7 @@ proc deformSimple*(
           v = vec3(c.x + radius - r * cs, v.y, c.z + r * s)
   else:
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "deform: unknown mode '" & mLow & "' (expected bend|twist|taper|curve|lattice)",
     )
 
@@ -880,9 +880,9 @@ func partitionPoint(s: seq[float], target: float): int =
 proc deformCurve*(m: PolyMesh, path: seq[Vec3], axis: char, opId: uint32): PolyMesh =
   checkAxis(axis)
   if path.len < 2:
-    raise newException(ScultaError, "deform_curve requires at least 2 path points")
+    raise newException(DrawingbadgerError, "deform_curve requires at least 2 path points")
   if path.len > 256:
-    raise newException(ScultaError, "deform_curve exceeds 256 path points")
+    raise newException(DrawingbadgerError, "deform_curve exceeds 256 path points")
   var outp = subdivideForDeform(m, axis, clamp(path.len, 8, 24), opId)
   let bb = outp.aabb()
   let c = bb.center
@@ -894,7 +894,7 @@ proc deformCurve*(m: PolyMesh, path: seq[Vec3], axis: char, opId: uint32): PolyM
     cum[i] = cum[i - 1] + (path[i] - path[i - 1]).len
   let totalLen = if cum.len > 0: cum[^1] else: 0.0
   if totalLen < 1e-6:
-    raise newException(ScultaError, "deform_curve path has zero length")
+    raise newException(DrawingbadgerError, "deform_curve path has zero length")
 
   # Parallel-transport frames (T, N, B) along path.
   let n = path.len
@@ -954,7 +954,7 @@ proc deformCurve*(m: PolyMesh, path: seq[Vec3], axis: char, opId: uint32): PolyM
 ## in `(x, y, z)` bit order.
 proc deformLattice*(m: PolyMesh, corners: array[8, Vec3], opId: uint32): PolyMesh =
   if m.faces.len == 0:
-    raise newException(ScultaError, "lattice: empty mesh")
+    raise newException(DrawingbadgerError, "lattice: empty mesh")
   var outp = subdivideForDeform(m, 'z', 6, opId)
   let bb = outp.aabb()
   let sz = bb.size

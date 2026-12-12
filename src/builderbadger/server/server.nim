@@ -1,5 +1,5 @@
 ## Listener and bounded worker pool: `main` in
-## `crates/sculta-server/src/main.rs`.
+## `crates/drawingbadger-server/src/main.rs`.
 ##
 ## The reference accepts on the main thread and `try_send`s each socket
 ## into a `sync_channel` bounded at `workers * 8`; up to `workers`
@@ -256,6 +256,6 @@ proc runServer*(cfg: ServerConfig) =
   except BindError as e:
     stderr.writeLine("ERR: failed to bind " & cfg.bindAddr & ": " & e.msg)
     quit(1)
-  stderr.writeLine("sculta-server " & ServerVersion & " listening on http://" &
+  stderr.writeLine("drawingbadger-server " & ServerVersion & " listening on http://" &
     cfg.bindAddr & " (workers=" & $cfg.workers & ")")
   serveListener(listener, cfg.workers)

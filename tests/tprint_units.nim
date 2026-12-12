@@ -1,6 +1,6 @@
 ## Unit-mode parsing, resolution rules, and mm scaling.
 ##
-## Ported from `sculta-print/src/units.rs` tests.
+## Ported from `drawingbadger-print/src/units.rs` tests.
 
 import std/[math, options, unittest]
 
@@ -30,8 +30,8 @@ suite "units":
     check r.inferred
     check r.warnings.len == 0
 
-    let bigSculta = Aabb(min: Vec3Zero, max: vec3(20.0, 20.0, 20.0))
-    let rBig = resolveUnitScale(umAuto, none(float), true, bigSculta)
+    let bigDrawingbadger = Aabb(min: Vec3Zero, max: vec3(20.0, 20.0, 20.0))
+    let rBig = resolveUnitScale(umAuto, none(float), true, bigDrawingbadger)
     check rBig.scaleToMm == 1000.0
     check rBig.warnings.len > 0
 

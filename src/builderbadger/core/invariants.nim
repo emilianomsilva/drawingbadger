@@ -1,6 +1,6 @@
 ## Automatic post-operation topological & geometric invariant checker.
 ##
-## Port of `sculta-core/src/invariants.rs`.
+## Port of `drawingbadger-core/src/invariants.rs`.
 
 import std/[algorithm, math, options, strutils, tables]
 import ./[errors, mesh, spatial, vecmath]
@@ -475,7 +475,7 @@ func parseLintProfile*(s: string): LintProfile =
   of "print", "dfm": lpPrint
   else:
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "unknown lint profile '" & other & "' (valid: general, mechanical, print)"
     )
 
@@ -579,7 +579,7 @@ func critiqueText*(r: LintReport): Option[string] =
     lines.add("lint[" & f.severity.asStr & "|" & f.code & "]: " & f.part & ": " & f.message)
   some(lines.join("\n"))
 
-## Full formatted report for explicit `sculta lint` / MCP `inspect(lint=true)`.
+## Full formatted report for explicit `drawingbadger lint` / MCP `inspect(lint=true)`.
 func fullText*(r: LintReport): string =
   var lines: seq[string] = @[]
   if r.findings.len == 0:

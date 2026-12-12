@@ -1,6 +1,6 @@
 ## Pure-Rust style rational tensor-product NURBS surface evaluator & tessellator.
 ##
-## Port of `sculta-cad/src/nurbs.rs`: arbitrary clamped/unclamped B-spline and
+## Port of `drawingbadger-cad/src/nurbs.rs`: arbitrary clamped/unclamped B-spline and
 ## rational NURBS patches (`B_SPLINE_SURFACE_WITH_KNOTS` /
 ## `RATIONAL_B_SPLINE_SURFACE`), exact first partial derivatives via Cox-de Boor
 ## recursion, Coons patch construction, and deterministic quad-grid

@@ -72,7 +72,7 @@ suite "server live smoke":
     # Health on the ephemeral port.
     let health = request(port, "GET /health HTTP/1.1\r\nHost: x\r\n\r\n")
     check statusLine(health) == "HTTP/1.1 200 OK"
-    check respBody(health) == "{\"status\":\"ok\",\"version\":\"0.4.6\",\"workers\":2}"
+    check respBody(health) == "{\"status\":\"ok\",\"version\":\"0.1.0\",\"workers\":2}"
 
     # Spec topic.
     let spec = request(port, "GET /spec?topic=scene HTTP/1.1\r\nHost: x\r\n\r\n")
@@ -91,7 +91,7 @@ suite "server live smoke":
     let glbResp = postRaw(port, "/v1/eval",
       "{\"code\":\"p = box(10,20,30)\",\"format\":\"glb\"}")
     check statusLine(glbResp) == "HTTP/1.1 200 OK"
-    check glbResp.contains("X-Sculta-Faces: 6")
+    check glbResp.contains("X-Drawingbadger-Faces: 6")
     let glbBytes = bytesOf(respBody(glbResp))
     let procBody = $(%*{
       "asset_base64": base64Encode(glbBytes),
@@ -102,7 +102,7 @@ suite "server live smoke":
     let procResp = postRaw(port, "/v1/process", procBody)
     check statusLine(procResp) == "HTTP/1.1 200 OK"
     check procResp.contains("Content-Type: model/stl")
-    check procResp.contains("X-Sculta-Faces: 12")
+    check procResp.contains("X-Drawingbadger-Faces: 12")
 
     # Expect: 100-continue handshake, byte for byte.
     block:

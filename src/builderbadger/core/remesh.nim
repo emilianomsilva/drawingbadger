@@ -1,6 +1,6 @@
 ## Surface Nets Voxel Remesher + exact watertight plane bisect.
 ##
-## Port of `sculta-core/src/remesh.rs`.
+## Port of `drawingbadger-core/src/remesh.rs`.
 
 import std/[algorithm, bitops, math, options, tables]
 import ./[boolean, curves, errors, invariants, mesh, vecmath]
@@ -23,7 +23,7 @@ func sortedKeys[K, V](t: Table[K, V]): seq[K] =
 ## scanline in O(T * tri_bbox_yz + N^3), staying watertight and deterministic.
 proc remeshVoxel*(m: PolyMesh, voxelSize: float, opId: uint32): PolyMesh =
   if m.faces.len == 0 or m.verts.len == 0:
-    raise newException(ScultaError, "remesh: empty mesh")
+    raise newException(DrawingbadgerError, "remesh: empty mesh")
   let bb = m.aabb()
   let sz = bb.size
   let diag = fmax(sz.len, 1e-4)
@@ -375,7 +375,7 @@ proc remeshVoxel*(m: PolyMesh, voxelSize: float, opId: uint32): PolyMesh =
 
   if outp.faces.len == 0:
     raise newException(
-      ScultaError, "remesh produced empty surface (voxel_size may be too large)")
+      DrawingbadgerError, "remesh produced empty surface (voxel_size may be too large)")
 
   # Taubin smoothing passes (volume-preserving).
   const
@@ -693,7 +693,7 @@ proc bisectMesh*(
 ): PolyMesh =
   let n = normal.normalized
   if n.lenSq < 1e-12:
-    raise newException(ScultaError, "bisect plane normal cannot be zero")
+    raise newException(DrawingbadgerError, "bisect plane normal cannot be zero")
   let dir = if clearInner: -n else: n
   let dPlane = if clearInner: -offset else: offset
 

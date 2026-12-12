@@ -1,6 +1,6 @@
 ## 4-view diagnostic DFM heatmap material mapping and PNG rendering.
 ##
-## Port of `sculta-print/src/heatmap.rs`. Rendering delegates to the core
+## Port of `drawingbadger-print/src/heatmap.rs`. Rendering delegates to the core
 ## `renderQuadPngBytes`; the 5-slot palette maps 1-to-1 from `FaceSeverity`.
 
 import ../core/[mesh, render, vecmath]

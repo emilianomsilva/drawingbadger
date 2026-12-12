@@ -1,6 +1,6 @@
 ## Orientation solver: canonical, face-cluster, hull, yaw-fit candidates.
 ##
-## Ported from `sculta-print/src/orient.rs` tests.
+## Ported from `drawingbadger-print/src/orient.rs` tests.
 
 import std/[math, options, tables, unittest]
 

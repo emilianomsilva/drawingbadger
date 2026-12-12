@@ -56,13 +56,13 @@ f -5 -4 -3 -2
   test "invalid OBJ is rejected":
     let dir = prep()
     writeFile(dir / "empty.obj", "# no geometry\n")
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard loadCadPath(dir / "empty.obj")
     writeFile(dir / "bad.obj", "v 0 0 0\nf 1 2 3\n")
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard loadCadPath(dir / "bad.obj")
     writeFile(dir / "zero.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 0 1 2\n")
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard loadCadPath(dir / "zero.obj")
 
   test "GLB and STL import round-trip through the core exporters":
@@ -75,13 +75,13 @@ f -5 -4 -3 -2
     writeStlBinary(m, dir / "box.stl")
     let stl = importMeshBytes(stringToBytes(readFile(dir / "box.stl")), "stl")
     check stl.faces.len > 0
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard importMeshBytes(stringToBytes(""), "3mf")
 
   test "script loading evaluates through the lang layer":
     let dir = prep()
-    writeFile(dir / "part.sculta", "units(\"mm\")\np = box(1, 2, 3)\n")
-    let loaded = loadCadPath(dir / "part.sculta")
+    writeFile(dir / "part.drawingbadger", "units(\"mm\")\np = box(1, 2, 3)\n")
+    let loaded = loadCadPath(dir / "part.drawingbadger")
     check loaded.kind == lkScene
     check loaded.scene.partNames() == @["p"]
     check loaded.scene.unit == Unit.Millimeter
@@ -98,7 +98,7 @@ f -5 -4 -3 -2
       msg = e.msg
     check msg ==
       "unsupported input extension '.dxf' " &
-      "(supported: .sculta, .step, .stp, .glb, .obj, .stl)"
+      "(supported: .drawingbadger, .step, .stp, .glb, .obj, .stl)"
 
   test "invalid mesh bytes surface as InvalidGeometryError":
     expect InvalidGeometryError:
@@ -107,7 +107,7 @@ f -5 -4 -3 -2
   test "script evaluation failures surface as LangError":
     var msg = ""
     try:
-      discard loadCadBytes("p = box(1, 2, 3) | nosuchop()\n", "sculta")
+      discard loadCadBytes("p = box(1, 2, 3) | nosuchop()\n", "drawingbadger")
     except LangError as e:
       msg = e.msg
     check msg.contains("unknown pipeline op 'nosuchop'")
@@ -122,11 +122,11 @@ f -5 -4 -3 -2
       "non-UTF8 STEP file: invalid utf-8 sequence of 1 bytes from index 0"
     var scriptMsg = ""
     try:
-      discard loadCadBytes("\xe2\x82", "sculta")
+      discard loadCadBytes("\xe2\x82", "drawingbadger")
     except LangError as e:
       scriptMsg = e.msg
     check scriptMsg ==
-      "non-UTF8 Sculta script: incomplete utf-8 byte sequence from index 0"
+      "non-UTF8 Drawingbadger script: incomplete utf-8 byte sequence from index 0"
 
   test "script loading preserves groups and instance sets":
     let loaded = loadCadPathOrInline(
@@ -159,9 +159,9 @@ f -5 -4 -3 -2
     createDir(outside)
     writeFile(outside / "tet.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
     let roots = @[canonicalPath(root)]
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard loadCadPathWithRoots(outside / "tet.obj", roots)
-    expect ScultaError:
+    expect DrawingbadgerError:
       checkInsideRoots(roots, root / "../outside/tet.obj", "input path")
     # Through the CAD loader the refusal is a `CadIoError` (`I/O error: ...`),
     # matching Rust's `Io(PermissionDenied, msg)` mapping in `check_root`.

@@ -1,4 +1,4 @@
-## `sculta inspect` adapter: mesh import (.glb/.obj/.stl), CAD feature
+## `drawingbadger inspect` adapter: mesh import (.glb/.obj/.stl), CAD feature
 ## extraction and the compact text/JSON report.
 ##
 ## Uses the core importers and feature compiler; only the unit conversion for
@@ -19,7 +19,7 @@ proc loadAssetMesh(path: string, unit: Unit, yup: Option[bool]): PolyMesh =
     for i, ch in raw:
       bytes[i] = byte(ch)
   except IOError:
-    raise newException(ScultaError, "read " & path & ": " & rustIoReasonForPath(path))
+    raise newException(DrawingbadgerError, "read " & path & ": " & rustIoReasonForPath(path))
   let ext = splitFile(path).ext
   # The importers strip a leading dot themselves but quote the raw value in
   # their unsupported-extension message, so pass the bare extension.

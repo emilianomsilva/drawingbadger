@@ -1,7 +1,7 @@
 ## C-ABI (pointer/length) binding layer for the wasm bridge.
 ##
 ## Port of the `#[no_mangle] pub extern "C"` surface in
-## `sculta-wasm/src/lib.rs`. Every Rust export maps 1:1 to a Nim proc whose
+## `drawingbadger-wasm/src/lib.rs`. Every Rust export maps 1:1 to a Nim proc whose
 ## `exportc` name is the Rust symbol and whose signature mirrors the Rust
 ## C ABI (`u32` ids/flags, `usize` lengths as `csize_t`, `*const u8` as
 ## `ptr uint8`). The Nim-side names carry a `C` suffix to avoid clashing
@@ -9,43 +9,43 @@
 ##
 ## | Rust symbol                       | Nim proc                      |
 ## |-----------------------------------|-------------------------------|
-## | `sculta_alloc`                    | `scultaAlloc`                 |
-## | `sculta_dealloc`                  | `scultaDealloc`               |
-## | `sculta_result_ptr`               | `scultaResultPtr`             |
-## | `sculta_result_len`               | `scultaResultLenC`            |
-## | `sculta_result_is_err`            | `scultaResultIsErrC`          |
-## | `sculta_spec`                     | `scultaSpecC`                 |
-## | `sculta_spec_topic`               | `scultaSpecTopicC`            |
-## | `sculta_session_new`              | `scultaSessionNewC`           |
-## | `sculta_session_set_unit`         | `scultaSessionSetUnitC`       |
-## | `sculta_session_free`             | `scultaSessionFreeC`          |
-## | `sculta_session_insert_asset`     | `scultaSessionInsertAssetC`   |
-## | `sculta_session_eval`             | `scultaSessionEvalC`          |
-## | `sculta_session_eval_with_unit`   | `scultaSessionEvalWithUnitC`  |
-## | `sculta_session_inspect`          | `scultaSessionInspectC`       |
-## | `sculta_session_inspect_part`     | `scultaSessionInspectPartC`   |
-## | `sculta_session_sync_status`      | `scultaSessionSyncStatusC`    |
-## | `sculta_session_lint`             | `scultaSessionLintC`          |
-## | `sculta_session_tx`               | `scultaSessionTxC`            |
-## | `sculta_session_export`           | `scultaSessionExportC`        |
-## | `sculta_session_export_scene`     | `scultaSessionExportSceneC`   |
-## | `sculta_session_export_scene_format` | `scultaSessionExportSceneFormatC` |
-## | `sculta_session_export_png_view`  | `scultaSessionExportPngViewC` |
-## | `sculta_session_export_scene_png` | `scultaSessionExportScenePngC` |
-## | `sculta_session_export_view_png`  | `scultaSessionExportViewPngC` |
-## | `sculta_session_export_scene_png_view` | `scultaSessionExportScenePngViewC` |
-## | `sculta_session_mark_rendered`    | `scultaSessionMarkRenderedC`  |
-## | `sculta_session_export_scene_svg` | `scultaSessionExportSceneSvgC` |
-## | `sculta_session_invariants`       | `scultaSessionInvariantsC`    |
-## | `sculta_session_features`         | `scultaSessionFeaturesC`      |
+## | `drawingbadger_alloc`                    | `drawingbadgerAlloc`                 |
+## | `drawingbadger_dealloc`                  | `drawingbadgerDealloc`               |
+## | `drawingbadger_result_ptr`               | `drawingbadgerResultPtr`             |
+## | `drawingbadger_result_len`               | `drawingbadgerResultLenC`            |
+## | `drawingbadger_result_is_err`            | `drawingbadgerResultIsErrC`          |
+## | `drawingbadger_spec`                     | `drawingbadgerSpecC`                 |
+## | `drawingbadger_spec_topic`               | `drawingbadgerSpecTopicC`            |
+## | `drawingbadger_session_new`              | `drawingbadgerSessionNewC`           |
+## | `drawingbadger_session_set_unit`         | `drawingbadgerSessionSetUnitC`       |
+## | `drawingbadger_session_free`             | `drawingbadgerSessionFreeC`          |
+## | `drawingbadger_session_insert_asset`     | `drawingbadgerSessionInsertAssetC`   |
+## | `drawingbadger_session_eval`             | `drawingbadgerSessionEvalC`          |
+## | `drawingbadger_session_eval_with_unit`   | `drawingbadgerSessionEvalWithUnitC`  |
+## | `drawingbadger_session_inspect`          | `drawingbadgerSessionInspectC`       |
+## | `drawingbadger_session_inspect_part`     | `drawingbadgerSessionInspectPartC`   |
+## | `drawingbadger_session_sync_status`      | `drawingbadgerSessionSyncStatusC`    |
+## | `drawingbadger_session_lint`             | `drawingbadgerSessionLintC`          |
+## | `drawingbadger_session_tx`               | `drawingbadgerSessionTxC`            |
+## | `drawingbadger_session_export`           | `drawingbadgerSessionExportC`        |
+## | `drawingbadger_session_export_scene`     | `drawingbadgerSessionExportSceneC`   |
+## | `drawingbadger_session_export_scene_format` | `drawingbadgerSessionExportSceneFormatC` |
+## | `drawingbadger_session_export_png_view`  | `drawingbadgerSessionExportPngViewC` |
+## | `drawingbadger_session_export_scene_png` | `drawingbadgerSessionExportScenePngC` |
+## | `drawingbadger_session_export_view_png`  | `drawingbadgerSessionExportViewPngC` |
+## | `drawingbadger_session_export_scene_png_view` | `drawingbadgerSessionExportScenePngViewC` |
+## | `drawingbadger_session_mark_rendered`    | `drawingbadgerSessionMarkRenderedC`  |
+## | `drawingbadger_session_export_scene_svg` | `drawingbadgerSessionExportSceneSvgC` |
+## | `drawingbadger_session_invariants`       | `drawingbadgerSessionInvariantsC`    |
+## | `drawingbadger_session_features`         | `drawingbadgerSessionFeaturesC`      |
 ##
-## Memory/ownership mirrors Rust: `sculta_alloc(len)` returns a buffer of
+## Memory/ownership mirrors Rust: `drawingbadger_alloc(len)` returns a buffer of
 ## at least `len.max(1)` bytes owned by the caller, released with
-## `sculta_dealloc(ptr, len)` using the same length. The result buffer is
+## `drawingbadger_dealloc(ptr, len)` using the same length. The result buffer is
 ## owned by the bridge and replaced by every call that sets a result;
-## `sculta_result_ptr` borrows it until the next such call, so hosts must
+## `drawingbadger_result_ptr` borrows it until the next such call, so hosts must
 ## copy the bytes out first. Two documented deviations: an empty result
-## returns a null `sculta_result_ptr` (Rust returns the empty Vec's
+## returns a null `drawingbadger_result_ptr` (Rust returns the empty Vec's
 ## dangling pointer; with length 0 the pointer value is never read), and
 ## an allocation request larger than `isize::MAX` returns null instead of
 ## aborting the process the way `Vec::with_capacity` would.
@@ -163,183 +163,183 @@ template guarded(body: untyped): untyped =
     result = setErr(e.msg)
 
 # ---------------------------------------------------------------------------
-# Allocator & result accessors (Rust `sculta_alloc/dealloc/result_*`)
+# Allocator & result accessors (Rust `drawingbadger_alloc/dealloc/result_*`)
 # ---------------------------------------------------------------------------
 
 ## Allocates a buffer of at least `max(len, 1)` bytes. Caller-owned; pair
-## with `scultaDealloc` using the same length.
-proc scultaAlloc*(len: csize_t): ptr uint8 {.exportc: "sculta_alloc", cdecl, dynlib.} =
+## with `drawingbadgerDealloc` using the same length.
+proc drawingbadgerAlloc*(len: csize_t): ptr uint8 {.exportc: "drawingbadger_alloc", cdecl, dynlib.} =
   if len > csize_t(high(int)):
     return nil
   cast[ptr uint8](alloc(max(int(len), 1)))
 
-## Frees a buffer previously returned by `scultaAlloc` with the same length.
+## Frees a buffer previously returned by `drawingbadgerAlloc` with the same length.
 ## Nim's `dealloc` does not take the block size (malloc knows it), so `len`
 ## is accepted for ABI symmetry with Rust's `Vec::from_raw_parts` contract
 ## and otherwise ignored.
-proc scultaDealloc*(ptrArg: ptr uint8, len: csize_t) {.
-    exportc: "sculta_dealloc", cdecl, dynlib.} =
+proc drawingbadgerDealloc*(ptrArg: ptr uint8, len: csize_t) {.
+    exportc: "drawingbadger_dealloc", cdecl, dynlib.} =
   discard len
   if ptrArg != nil:
     dealloc(ptrArg)
 
 ## Borrowed pointer to the current result bytes (null when empty; valid
 ## until the next result-setting call).
-proc scultaResultPtr*(): ptr uint8 {.exportc: "sculta_result_ptr", cdecl, dynlib.} =
+proc drawingbadgerResultPtr*(): ptr uint8 {.exportc: "drawingbadger_result_ptr", cdecl, dynlib.} =
   if wasmState.resultBuf.len == 0:
     nil
   else:
     cast[ptr uint8](unsafeAddr wasmState.resultBuf[0])
 
-proc scultaResultLenC*(): uint32 {.exportc: "sculta_result_len", cdecl, dynlib.} =
-  scultaResultLen()
+proc drawingbadgerResultLenC*(): uint32 {.exportc: "drawingbadger_result_len", cdecl, dynlib.} =
+  drawingbadgerResultLen()
 
-proc scultaResultIsErrC*(): uint32 {.exportc: "sculta_result_is_err", cdecl, dynlib.} =
-  scultaResultIsErr()
+proc drawingbadgerResultIsErrC*(): uint32 {.exportc: "drawingbadger_result_is_err", cdecl, dynlib.} =
+  drawingbadgerResultIsErr()
 
 # ---------------------------------------------------------------------------
-# Spec & sessions (Rust `sculta_spec`, `sculta_spec_topic`, `sculta_session_*`)
+# Spec & sessions (Rust `drawingbadger_spec`, `drawingbadger_spec_topic`, `drawingbadger_session_*`)
 # ---------------------------------------------------------------------------
 
-proc scultaSpecC*(dialect: uint32, gbnf: uint32): uint32 {.
-    exportc: "sculta_spec", cdecl, dynlib.} =
-  scultaSpec(dialect, gbnf)
+proc drawingbadgerSpecC*(dialect: uint32, gbnf: uint32): uint32 {.
+    exportc: "drawingbadger_spec", cdecl, dynlib.} =
+  drawingbadgerSpec(dialect, gbnf)
 
-proc scultaSpecTopicC*(topicPtr: ptr uint8, topicLen: csize_t): uint32 {.
-    exportc: "sculta_spec_topic", cdecl, dynlib.} =
+proc drawingbadgerSpecTopicC*(topicPtr: ptr uint8, topicLen: csize_t): uint32 {.
+    exportc: "drawingbadger_spec_topic", cdecl, dynlib.} =
   guarded:
-    scultaSpecTopic(readUtf8(topicPtr, topicLen))
+    drawingbadgerSpecTopic(readUtf8(topicPtr, topicLen))
 
-proc scultaSessionNewC*(): uint32 {.exportc: "sculta_session_new", cdecl, dynlib.} =
-  scultaSessionNew()
+proc drawingbadgerSessionNewC*(): uint32 {.exportc: "drawingbadger_session_new", cdecl, dynlib.} =
+  drawingbadgerSessionNew()
 
-proc scultaSessionSetUnitC*(
+proc drawingbadgerSessionSetUnitC*(
     id: uint32, unitPtr: ptr uint8, unitLen: csize_t): uint32 {.
-    exportc: "sculta_session_set_unit", cdecl, dynlib.} =
+    exportc: "drawingbadger_session_set_unit", cdecl, dynlib.} =
   guarded:
-    scultaSessionSetUnit(id, readUtf8(unitPtr, unitLen))
+    drawingbadgerSessionSetUnit(id, readUtf8(unitPtr, unitLen))
 
-proc scultaSessionFreeC*(id: uint32) {.
-    exportc: "sculta_session_free", cdecl, dynlib.} =
-  scultaSessionFree(id)
+proc drawingbadgerSessionFreeC*(id: uint32) {.
+    exportc: "drawingbadger_session_free", cdecl, dynlib.} =
+  drawingbadgerSessionFree(id)
 
-proc scultaSessionInsertAssetC*(
+proc drawingbadgerSessionInsertAssetC*(
     id: uint32, namePtr: ptr uint8, nameLen: csize_t,
     dataPtr: ptr uint8, dataLen: csize_t): uint32 {.
-    exportc: "sculta_session_insert_asset", cdecl, dynlib.} =
+    exportc: "drawingbadger_session_insert_asset", cdecl, dynlib.} =
   guarded:
-    scultaSessionInsertAsset(
+    drawingbadgerSessionInsertAsset(
       id, readUtf8(namePtr, nameLen), readBytes(dataPtr, dataLen))
 
-proc scultaSessionEvalC*(
+proc drawingbadgerSessionEvalC*(
     id: uint32, codePtr: ptr uint8, codeLen: csize_t,
     dialect: uint32, strict: uint32): uint32 {.
-    exportc: "sculta_session_eval", cdecl, dynlib.} =
+    exportc: "drawingbadger_session_eval", cdecl, dynlib.} =
   guarded:
-    scultaSessionEval(id, readUtf8(codePtr, codeLen), dialect, strict)
+    drawingbadgerSessionEval(id, readUtf8(codePtr, codeLen), dialect, strict)
 
-proc scultaSessionEvalWithUnitC*(
+proc drawingbadgerSessionEvalWithUnitC*(
     id: uint32, codePtr: ptr uint8, codeLen: csize_t,
     dialect: uint32, strict: uint32,
     unitPtr: ptr uint8, unitLen: csize_t): uint32 {.
-    exportc: "sculta_session_eval_with_unit", cdecl, dynlib.} =
+    exportc: "drawingbadger_session_eval_with_unit", cdecl, dynlib.} =
   guarded:
     let unit =
       if unitPtr == nil:
         none(string)
       else:
         some(readUtf8(unitPtr, unitLen))
-    scultaSessionEvalWithUnit(
+    drawingbadgerSessionEvalWithUnit(
       id, readUtf8(codePtr, codeLen), dialect, strict, unit)
 
-proc scultaSessionInspectC*(id: uint32): uint32 {.
-    exportc: "sculta_session_inspect", cdecl, dynlib.} =
-  scultaSessionInspect(id)
+proc drawingbadgerSessionInspectC*(id: uint32): uint32 {.
+    exportc: "drawingbadger_session_inspect", cdecl, dynlib.} =
+  drawingbadgerSessionInspect(id)
 
-proc scultaSessionInspectPartC*(
+proc drawingbadgerSessionInspectPartC*(
     id: uint32, partPtr: ptr uint8, partLen: csize_t): uint32 {.
-    exportc: "sculta_session_inspect_part", cdecl, dynlib.} =
+    exportc: "drawingbadger_session_inspect_part", cdecl, dynlib.} =
   guarded:
-    scultaSessionInspectPart(id, readUtf8(partPtr, partLen))
+    drawingbadgerSessionInspectPart(id, readUtf8(partPtr, partLen))
 
-proc scultaSessionSyncStatusC*(id: uint32): uint32 {.
-    exportc: "sculta_session_sync_status", cdecl, dynlib.} =
-  scultaSessionSyncStatus(id)
+proc drawingbadgerSessionSyncStatusC*(id: uint32): uint32 {.
+    exportc: "drawingbadger_session_sync_status", cdecl, dynlib.} =
+  drawingbadgerSessionSyncStatus(id)
 
-proc scultaSessionLintC*(id: uint32, includeRawBox: uint32): uint32 {.
-    exportc: "sculta_session_lint", cdecl, dynlib.} =
-  scultaSessionLint(id, includeRawBox)
+proc drawingbadgerSessionLintC*(id: uint32, includeRawBox: uint32): uint32 {.
+    exportc: "drawingbadger_session_lint", cdecl, dynlib.} =
+  drawingbadgerSessionLint(id, includeRawBox)
 
-proc scultaSessionTxC*(
+proc drawingbadgerSessionTxC*(
     id: uint32, actionPtr: ptr uint8, actionLen: csize_t,
     tagPtr: ptr uint8, tagLen: csize_t): uint32 {.
-    exportc: "sculta_session_tx", cdecl, dynlib.} =
+    exportc: "drawingbadger_session_tx", cdecl, dynlib.} =
   guarded:
-    scultaSessionTx(
+    drawingbadgerSessionTx(
       id, readUtf8(actionPtr, actionLen), readUtf8(tagPtr, tagLen))
 
-proc scultaSessionExportC*(
+proc drawingbadgerSessionExportC*(
     id: uint32, extPtr: ptr uint8, extLen: csize_t,
     partPtr: ptr uint8, partLen: csize_t, size: uint32): uint32 {.
-    exportc: "sculta_session_export", cdecl, dynlib.} =
+    exportc: "drawingbadger_session_export", cdecl, dynlib.} =
   guarded:
-    scultaSessionExport(
+    drawingbadgerSessionExport(
       id, readUtf8(extPtr, extLen), readUtf8(partPtr, partLen), size)
 
-proc scultaSessionExportSceneC*(id: uint32): uint32 {.
-    exportc: "sculta_session_export_scene", cdecl, dynlib.} =
-  scultaSessionExportScene(id)
+proc drawingbadgerSessionExportSceneC*(id: uint32): uint32 {.
+    exportc: "drawingbadger_session_export_scene", cdecl, dynlib.} =
+  drawingbadgerSessionExportScene(id)
 
-proc scultaSessionExportSceneFormatC*(
+proc drawingbadgerSessionExportSceneFormatC*(
     id: uint32, extPtr: ptr uint8, extLen: csize_t): uint32 {.
-    exportc: "sculta_session_export_scene_format", cdecl, dynlib.} =
+    exportc: "drawingbadger_session_export_scene_format", cdecl, dynlib.} =
   guarded:
-    scultaSessionExportSceneFormat(id, readUtf8(extPtr, extLen))
+    drawingbadgerSessionExportSceneFormat(id, readUtf8(extPtr, extLen))
 
-proc scultaSessionExportPngViewC*(
+proc drawingbadgerSessionExportPngViewC*(
     id: uint32, partPtr: ptr uint8, partLen: csize_t,
     viewPtr: ptr uint8, viewLen: csize_t, size: uint32): uint32 {.
-    exportc: "sculta_session_export_png_view", cdecl, dynlib.} =
+    exportc: "drawingbadger_session_export_png_view", cdecl, dynlib.} =
   guarded:
-    scultaSessionExportPngView(
+    drawingbadgerSessionExportPngView(
       id, readUtf8(partPtr, partLen), readUtf8(viewPtr, viewLen), size)
 
-proc scultaSessionExportScenePngC*(id: uint32, size: uint32): uint32 {.
-    exportc: "sculta_session_export_scene_png", cdecl, dynlib.} =
-  scultaSessionExportScenePng(id, size)
+proc drawingbadgerSessionExportScenePngC*(id: uint32, size: uint32): uint32 {.
+    exportc: "drawingbadger_session_export_scene_png", cdecl, dynlib.} =
+  drawingbadgerSessionExportScenePng(id, size)
 
-proc scultaSessionExportViewPngC*(
+proc drawingbadgerSessionExportViewPngC*(
     id: uint32, partPtr: ptr uint8, partLen: csize_t, size: uint32,
     viewPtr: ptr uint8, viewLen: csize_t, isScene: uint32): uint32 {.
-    exportc: "sculta_session_export_view_png", cdecl, dynlib.} =
+    exportc: "drawingbadger_session_export_view_png", cdecl, dynlib.} =
   guarded:
-    scultaSessionExportViewPng(
+    drawingbadgerSessionExportViewPng(
       id, readUtf8(partPtr, partLen), size,
       readUtf8(viewPtr, viewLen), isScene)
 
-proc scultaSessionExportScenePngViewC*(
+proc drawingbadgerSessionExportScenePngViewC*(
     id: uint32, viewPtr: ptr uint8, viewLen: csize_t, size: uint32): uint32 {.
-    exportc: "sculta_session_export_scene_png_view", cdecl, dynlib.} =
+    exportc: "drawingbadger_session_export_scene_png_view", cdecl, dynlib.} =
   guarded:
-    scultaSessionExportScenePngView(id, readUtf8(viewPtr, viewLen), size)
+    drawingbadgerSessionExportScenePngView(id, readUtf8(viewPtr, viewLen), size)
 
-proc scultaSessionMarkRenderedC*(id: uint32): uint32 {.
-    exportc: "sculta_session_mark_rendered", cdecl, dynlib.} =
-  scultaSessionMarkRendered(id)
+proc drawingbadgerSessionMarkRenderedC*(id: uint32): uint32 {.
+    exportc: "drawingbadger_session_mark_rendered", cdecl, dynlib.} =
+  drawingbadgerSessionMarkRendered(id)
 
-proc scultaSessionExportSceneSvgC*(id: uint32): uint32 {.
-    exportc: "sculta_session_export_scene_svg", cdecl, dynlib.} =
-  scultaSessionExportSceneSvg(id)
+proc drawingbadgerSessionExportSceneSvgC*(id: uint32): uint32 {.
+    exportc: "drawingbadger_session_export_scene_svg", cdecl, dynlib.} =
+  drawingbadgerSessionExportSceneSvg(id)
 
-proc scultaSessionInvariantsC*(
+proc drawingbadgerSessionInvariantsC*(
     id: uint32, partPtr: ptr uint8, partLen: csize_t): uint32 {.
-    exportc: "sculta_session_invariants", cdecl, dynlib.} =
+    exportc: "drawingbadger_session_invariants", cdecl, dynlib.} =
   guarded:
-    scultaSessionInvariants(id, readUtf8(partPtr, partLen))
+    drawingbadgerSessionInvariants(id, readUtf8(partPtr, partLen))
 
-proc scultaSessionFeaturesC*(
+proc drawingbadgerSessionFeaturesC*(
     id: uint32, partPtr: ptr uint8, partLen: csize_t): uint32 {.
-    exportc: "sculta_session_features", cdecl, dynlib.} =
+    exportc: "drawingbadger_session_features", cdecl, dynlib.} =
   guarded:
-    scultaSessionFeatures(id, readUtf8(partPtr, partLen))
+    drawingbadgerSessionFeatures(id, readUtf8(partPtr, partLen))
 

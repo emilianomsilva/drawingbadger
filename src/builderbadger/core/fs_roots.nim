@@ -1,7 +1,7 @@
 ## Opt-in file-access roots shared by the MCP servers: `--root DIR`
-## (repeatable) or `SCULTA_MCP_ROOT=DIR[:DIR]`.
+## (repeatable) or `DRAWINGBADGER_MCP_ROOT=DIR[:DIR]`.
 ##
-## Port of `sculta-core/src/fs_roots.rs`.
+## Port of `drawingbadger-core/src/fs_roots.rs`.
 ##
 ## An empty root list means unrestricted (the default). With roots set, every
 ## path is resolved through symlinks (including dangling links) and `..` before
@@ -13,7 +13,7 @@ import ./errors
 
 const
   ## Environment variable naming the allowed roots, separated like `PATH`.
-  RootEnv* = "SCULTA_MCP_ROOT"
+  RootEnv* = "DRAWINGBADGER_MCP_ROOT"
   MaxSymlinkHops = 40
 
 # ---------------------------------------------------------------------------
@@ -97,14 +97,14 @@ func rustIoErrorText*(errno: int): string =
 
 ## `std::fs::canonicalize` equivalent (the import-path resolution in
 ## `scene.rs`): the path must already exist (symlinks resolved, dangling
-## links are an error); raises `ScultaError` carrying the Rust
+## links are an error); raises `DrawingbadgerError` carrying the Rust
 ## `io::Error` display text otherwise.
 proc canonicalizePath*(p: string): string =
   let abs = if p.isAbsolute: p else: getCurrentDir() / p
   let (value, errno) = canonicalizeExisting(abs)
   if value.isSome:
     return value.get
-  raise newException(ScultaError, rustIoErrorText(errno))
+  raise newException(DrawingbadgerError, rustIoErrorText(errno))
 
 ## Resolve symlinks (including dangling links) on the path and its ancestors,
 ## then collapse `.` and `..` in the part of the path that does not exist yet.
@@ -150,7 +150,7 @@ proc canonicalPath*(p: string): string =
       abs = next
       continue
   raise newException(
-    ScultaError, "path '" & p & "' exceeds symlink resolution limit"
+    DrawingbadgerError, "path '" & p & "' exceeds symlink resolution limit"
   )
 
 # ---------------------------------------------------------------------------
@@ -163,10 +163,10 @@ func splitPaths(env: string): seq[string] =
     result.add(piece)
 
 ## Collect roots from `--root DIR` / `--root=DIR` arguments (other arguments
-## are skipped) plus the `SCULTA_MCP_ROOT` value, resolved to canonical folders.
+## are skipped) plus the `DRAWINGBADGER_MCP_ROOT` value, resolved to canonical folders.
 ##
 ## Fails closed: a bare `--root`, a blank value, a blank piece of a non-empty
-## `SCULTA_MCP_ROOT` or a value that is not an existing folder is an error,
+## `DRAWINGBADGER_MCP_ROOT` or a value that is not an existing folder is an error,
 ## never a dropped root.
 proc parseRootsFrom*(args: openArray[string], envRoot: Option[string]): seq[string] =
   var raw: seq[string] = @[]
@@ -178,7 +178,7 @@ proc parseRootsFrom*(args: openArray[string], envRoot: Option[string]): seq[stri
         raw.add(args[i + 1])
         i += 2
       else:
-        raise newException(ScultaError, "--root needs a folder")
+        raise newException(DrawingbadgerError, "--root needs a folder")
     elif s.startsWith("--root="):
       raw.add(s[len("--root=")..^1])
       inc i
@@ -189,15 +189,15 @@ proc parseRootsFrom*(args: openArray[string], envRoot: Option[string]): seq[stri
   for s in raw:
     let dir = s.strip()
     if dir.len == 0 or not dir.dirExists():
-      raise newException(ScultaError, "--root '" & dir & "' is not a folder")
+      raise newException(DrawingbadgerError, "--root '" & dir & "' is not a folder")
     try:
       result.add(canonicalPath(dir))
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(
-        ScultaError, "--root '" & dir & "' cannot be resolved: " & e.msg
+        DrawingbadgerError, "--root '" & dir & "' cannot be resolved: " & e.msg
       )
 
-## Parse the arguments that follow `--mcp` for `sculta-print` / `sculta-cad`:
+## Parse the arguments that follow `--mcp` for `drawingbadger-print` / `drawingbadger-cad`:
 ## only `--root DIR` and `--root=DIR` are accepted, so a typo such as `--roots`
 ## fails loudly instead of starting an unrestricted server.
 proc parseMcpRootArgs*(args: openArray[string], envRoot: Option[string]): seq[string] =
@@ -208,14 +208,14 @@ proc parseMcpRootArgs*(args: openArray[string], envRoot: Option[string]): seq[st
       if i + 1 < args.len and args[i + 1].strip().len > 0:
         i += 2
       else:
-        raise newException(ScultaError, "--root needs a folder")
+        raise newException(DrawingbadgerError, "--root needs a folder")
     elif s.startsWith("--root="):
       if s[len("--root=")..^1].strip().len == 0:
-        raise newException(ScultaError, "--root needs a folder")
+        raise newException(DrawingbadgerError, "--root needs a folder")
       inc i
     else:
       raise newException(
-        ScultaError, "--mcp only accepts --root DIR (got '" & s & "')"
+        DrawingbadgerError, "--mcp only accepts --root DIR (got '" & s & "')"
       )
   parseRootsFrom(args, envRoot)
 
@@ -229,7 +229,7 @@ proc checkInsideRoots*(roots: seq[string], p, what: string) =
     if real == root or real.startsWith(root & "/") or root == "/":
       return
   raise newException(
-    ScultaError,
+    DrawingbadgerError,
     what & " '" & p & "' is outside the allowed --root folder(s): " &
       roots.join(", "),
   )

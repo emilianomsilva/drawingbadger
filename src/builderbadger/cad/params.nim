@@ -1,8 +1,8 @@
 ## Bidirectional parametric schema extraction, bounded override evaluation, and
-## variant drift detection for `.sculta` scripts.
+## variant drift detection for `.drawingbadger` scripts.
 ##
-## Port of `sculta-cad/src/params.rs`. Optional inline range annotations use
-## standard Sculta-Pipe `#` comments:
+## Port of `drawingbadger-cad/src/params.rs`. Optional inline range annotations use
+## standard Drawingbadger-Pipe `#` comments:
 ##
 ## ```text
 ## width = 60.0        # [20..120, step=1] mm: Outer flange width
@@ -10,7 +10,7 @@
 ## holes = 4           # [2..12, step=1] Mounting bolt count
 ## ```
 ##
-## `evalWithParams` needs the Sculta-Pipe evaluator (sculta-lang); it is
+## `evalWithParams` needs the Drawingbadger-Pipe evaluator (drawingbadger-lang); it is
 ## injected as a `ScriptEvaluator` callback so this module stays independent of
 ## the still-in-progress language port.
 
@@ -21,7 +21,7 @@ import ./[errors, rustfmt, script]
 const UnitNames = ["mm", "cm", "m", "in", "deg", "rad", "%", "count", "kg", "N"]
 
 type
-  ## Structured metadata for one top-level scalar parameter in a `.sculta` script.
+  ## Structured metadata for one top-level scalar parameter in a `.drawingbadger` script.
   ParamSpec* = object
     name*: string
     label*: string
@@ -35,11 +35,11 @@ type
     line*: int
     drifted*: bool
 
-  ## Extracted parameter schema for a `.sculta` script.
+  ## Extracted parameter schema for a `.drawingbadger` script.
   ParamSchema* = object
     params*: seq[ParamSpec]
 
-  ## Result of evaluating a `.sculta` script with parameter overrides.
+  ## Result of evaluating a `.drawingbadger` script with parameter overrides.
   ParamEvalResult* = object
     schema*: ParamSchema
     rewrittenScript*: string
@@ -196,7 +196,7 @@ func inferDefaultRange(v: float): (float, float, float) =
   else:
     (-10.0, 10.0, 0.5)
 
-## Extract top-level literal numeric parameters from a `.sculta` script.
+## Extract top-level literal numeric parameters from a `.drawingbadger` script.
 ##
 ## Only recognizes top-level assignments of the form `<ident> = <number>` (not
 ## expressions referencing other variables, not `_`-prefixed internal helpers,
@@ -280,7 +280,7 @@ func formatScalar(v: float): string =
     s = trimEndMatches(s, {'.'})
     s
 
-## Apply parameter overrides to a `.sculta` script, validating declared bounds
+## Apply parameter overrides to a `.drawingbadger` script, validating declared bounds
 ## (if present) and returning the rewritten script plus an updated schema with
 ## `drifted` flags. Unknown names or out-of-bounds values raise
 ## `InvalidOptionError` so callers can preserve the last known good geometry.
@@ -359,7 +359,7 @@ proc applyParamOverrides*(
     rewritten.add('\n')
   (schema, rewritten)
 
-## Rewrite a `.sculta` script with parameter overrides and evaluate it into a
+## Rewrite a `.drawingbadger` script with parameter overrides and evaluate it into a
 ## validated scene. `load()`/`import()` inside the script may only read under
 ## `roots` (empty = unrestricted).
 proc evalWithParamsWithRoots*(
@@ -371,9 +371,9 @@ proc evalWithParamsWithRoots*(
 ): ParamEvalResult =
   let (schema, rewrittenScript) =
     applyParamOverrides(script, overrides, enforceBounds)
-  let scene = evalScultaScene(rewrittenScript, strictManifold, roots)
+  let scene = evalDrawingbadgerScene(rewrittenScript, strictManifold, roots)
   if scene.partNames().len == 0:
-    raise newException(InvalidGeometryError, "Sculta-Pipe script produced no parts")
+    raise newException(InvalidGeometryError, "Drawingbadger-Pipe script produced no parts")
   ParamEvalResult(
     schema: schema, rewrittenScript: rewrittenScript, scene: scene
   )

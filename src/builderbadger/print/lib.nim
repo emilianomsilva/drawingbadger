@@ -1,8 +1,8 @@
-## sculta-print: 3D printing DFM audit, unit bridging, orientation,
+## drawingbadger-print: 3D printing DFM audit, unit bridging, orientation,
 ## diagnostic heatmap, slicer-ready `.3mf` / `.step` export, CLI, and opt-in
 ## MCP.
 ##
-## Port of `sculta-print/src/lib.rs`. A loaded script is kept as the ordered
+## Port of `drawingbadger-print/src/lib.rs`. A loaded script is kept as the ordered
 ## placed-parts view (`PrintPart` list) the Rust `Scene::placed_nodes()`
 ## iterator yields; mesh inputs keep their optional format unit.
 
@@ -25,7 +25,7 @@ type
 
   LoadedInput* = object
     sourceLabel*: string
-    isScultaSource*: bool
+    isDrawingbadgerSource*: bool
     meshUnit*: Option[Unit]
     kind*: LoadedKind
     mesh*: PolyMesh
@@ -101,14 +101,14 @@ proc newLoadedMesh*(
     label: string, meshUnit: Option[Unit], mesh: PolyMesh
 ): LoadedInput =
   LoadedInput(
-    sourceLabel: label, isScultaSource: false, meshUnit: meshUnit,
+    sourceLabel: label, isDrawingbadgerSource: false, meshUnit: meshUnit,
     kind: lkMesh, mesh: mesh, parts: @[], sceneUnit: DefaultUnit)
 
 proc newLoadedScene*(
     label: string, parts: seq[PrintPart], sceneUnit: Unit
 ): LoadedInput =
   LoadedInput(
-    sourceLabel: label, isScultaSource: true, meshUnit: none(Unit),
+    sourceLabel: label, isDrawingbadgerSource: true, meshUnit: none(Unit),
     kind: lkScene, mesh: newPolyMesh(), parts: parts,
     sceneUnit: sceneUnit)
 
@@ -263,7 +263,7 @@ proc autoOrientMm*(
     let res = autoOrient(loaded.mesh, printer, material, opts)
     let oriented = LoadedInput(
       sourceLabel: loaded.sourceLabel,
-      isScultaSource: loaded.isScultaSource,
+      isDrawingbadgerSource: loaded.isDrawingbadgerSource,
       meshUnit: some(Unit.Millimeter), kind: lkMesh, mesh: res.mesh,
       parts: @[], sceneUnit: DefaultUnit)
     (oriented, res)
@@ -284,7 +284,7 @@ proc autoOrientMm*(
       res.report = auditScene(orientedParts, printer, material, opts)
     let oriented = LoadedInput(
       sourceLabel: loaded.sourceLabel,
-      isScultaSource: loaded.isScultaSource,
+      isDrawingbadgerSource: loaded.isDrawingbadgerSource,
       meshUnit: some(Unit.Millimeter), kind: lkScene,
       mesh: newPolyMesh(), parts: orientedParts,
       sceneUnit: Unit.Millimeter)
@@ -349,7 +349,7 @@ proc langSceneParts(scene: LangScene): seq[PrintPart] =
       result.add(PrintPart(
         name: inst.name, mesh: inst.worldMesh(), group: inst.group))
 
-proc loadScultaScriptWithRoots*(
+proc loadDrawingbadgerScriptWithRoots*(
     src: string, label: string, roots: seq[string]
 ): LoadedInput =
   let scene = newLangScene()
@@ -357,20 +357,20 @@ proc loadScultaScriptWithRoots*(
   scene.fsImportRoots = roots
   try:
     evalScript(scene, dkPipe, src)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     langError(e.msg)
   except CatchableError as e:
     langError(e.msg)
   let parts = langSceneParts(scene)
   if parts.len == 0:
-    invalidMesh("sculta script produced no parts")
+    invalidMesh("drawingbadger script produced no parts")
   LoadedInput(
-    sourceLabel: label, isScultaSource: true, meshUnit: none(Unit),
+    sourceLabel: label, isDrawingbadgerSource: true, meshUnit: none(Unit),
     kind: lkScene, mesh: newPolyMesh(), parts: parts,
     sceneUnit: scene.unit)
 
-proc loadScultaScript*(src: string, label: string): LoadedInput =
-  loadScultaScriptWithRoots(src, label, @[])
+proc loadDrawingbadgerScript*(src: string, label: string): LoadedInput =
+  loadDrawingbadgerScriptWithRoots(src, label, @[])
 
 func jsonU64Value(node: JsonNode): Option[uint64] =
   if node.kind == JInt:
@@ -690,7 +690,7 @@ proc loadMeshBytes*(
   except CatchableError as e:
     invalidMesh(e.msg)
   LoadedInput(
-    sourceLabel: label, isScultaSource: false,
+    sourceLabel: label, isDrawingbadgerSource: false,
     meshUnit: if extLow == "glb": some(Unit.Meter) else: none(Unit),
     kind: lkMesh, mesh: mesh, parts: @[], sceneUnit: DefaultUnit)
 
@@ -776,7 +776,7 @@ proc looksLikeFilePath*(input: string): bool =
   let extOpt = pathExtensionRust(trimmed)
   if extOpt.isSome:
     let e = extOpt.get.toLowerAscii()
-    if e in ["sculta", "stl", "obj", "glb", "3mf", "step", "stp"]:
+    if e in ["drawingbadger", "sculta", "stl", "obj", "glb", "3mf", "step", "stp"]:
       return true
   if trimmed.startsWith("/") or trimmed.startsWith("./") or
       trimmed.startsWith("../") or trimmed.startsWith("~/"):
@@ -787,7 +787,7 @@ proc looksLikeFilePath*(input: string): bool =
 proc checkRoot(roots: seq[string], p: string, what: string) =
   try:
     checkInsideRoots(roots, p, what)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     ioError(e.msg)
 
 proc fileStemRust(p: string): string =
@@ -797,7 +797,7 @@ proc fileStemRust(p: string): string =
     let stem = name[0..<dotIdx]
     if stem.len > 0:
       return stem
-  if name.len > 0: name else: "sculta_part"
+  if name.len > 0: name else: "drawingbadger_part"
 
 proc loadInputPathWithRoots*(
     pathOrStdin: string, roots: seq[string]
@@ -828,17 +828,17 @@ proc loadInputPathWithRoots*(
       return loadMeshBytes(buf, "stl", "stdin")
     if looksLikeObj(text):
       return loadMeshBytes(buf, "obj", "stdin")
-    return loadScultaScriptWithRoots(text, "stdin", roots)
+    return loadDrawingbadgerScriptWithRoots(text, "stdin", roots)
   checkRoot(roots, pathOrStdin, "input path")
   let extOpt = pathExtensionRust(pathOrStdin)
   let ext =
     if extOpt.isSome: extOpt.get.toLowerAscii() else: ""
   let stemRaw = fileStemRust(pathOrStdin)
-  let stem = if stemRaw.len > 0: stemRaw else: "sculta_part"
+  let stem = if stemRaw.len > 0: stemRaw else: "drawingbadger_part"
   case ext
-  of "sculta":
+  of "drawingbadger", "sculta":
     let src = readFileText(pathOrStdin)
-    loadScultaScriptWithRoots(src, stem, roots)
+    loadDrawingbadgerScriptWithRoots(src, stem, roots)
   of "stl", "obj", "glb":
     let bytes = readFileBytes(pathOrStdin)
     loadMeshBytes(bytes, ext, stem)
@@ -847,7 +847,7 @@ proc loadInputPathWithRoots*(
       # Mirror Rust: `std::fs::metadata(path)?` surfaces the IO error.
       ioError(rustIoReasonText(2))
     exportError("unsupported input format '" & pathOrStdin &
-      "' (supported: .sculta, .stl, .obj, .glb)")
+      "' (supported: .drawingbadger, .stl, .obj, .glb)")
 
 proc loadInputPath*(pathOrStdin: string): LoadedInput =
   loadInputPathWithRoots(pathOrStdin, @[])
@@ -863,7 +863,7 @@ proc loadInputOrInlineWithRoots*(
     return loadInputPathWithRoots(input, roots)
   if input.contains('\n') or input.contains('=') or
       input.contains('|') or input.contains('('):
-    return loadScultaScriptWithRoots(input, "inline", roots)
+    return loadDrawingbadgerScriptWithRoots(input, "inline", roots)
   loadInputPathWithRoots(input, roots)
 
 proc loadInputOrInline*(input: string): LoadedInput =

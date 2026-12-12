@@ -1,7 +1,7 @@
 ## Route handlers for `POST /v1/eval` and `POST /v1/process`.
 ##
 ## Port of `handle_eval` / `handle_process` in
-## `crates/sculta-server/src/main.rs`. Script evaluation runs on the
+## `crates/drawingbadger-server/src/main.rs`. Script evaluation runs on the
 ## language layer's `LangScene` (the Rust `eval_script` surface); binary
 ## formats are produced through the kernel `Scene` the language scene is
 ## mirrored into, the same bridge the MCP session uses for exports
@@ -137,11 +137,11 @@ proc binaryResponse(t0: float, fmt: string, body: seq[byte],
     reason: "OK",
     contentType: contentTypeFor(fmt),
     headers: @[
-      ("X-Sculta-Exec-Ms", execMsHeader((epochTime() - t0) * 1000.0)),
-      ("X-Sculta-Watertight", $inv.watertight),
-      ("X-Sculta-NonManifold", $inv.nonManifoldEdges),
-      ("X-Sculta-Verts", $inv.verts),
-      ("X-Sculta-Faces", $inv.faces),
+      ("X-Drawingbadger-Exec-Ms", execMsHeader((epochTime() - t0) * 1000.0)),
+      ("X-Drawingbadger-Watertight", $inv.watertight),
+      ("X-Drawingbadger-NonManifold", $inv.nonManifoldEdges),
+      ("X-Drawingbadger-Verts", $inv.verts),
+      ("X-Drawingbadger-Faces", $inv.faces),
     ],
     body: body)
 
@@ -165,7 +165,7 @@ proc handleEval*(body: seq[byte]): HttpResponse =
   var dialect: Dialect
   try:
     dialect = parseDialect(dialectName)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     return errorResponse(400, "Bad Request", e.msg)
   let format = trimLeadingDots(
     strField(req, "format").get("json")).toLowerAscii()
@@ -178,7 +178,7 @@ proc handleEval*(body: seq[byte]): HttpResponse =
   if unitField.isSome:
     try:
       scene.unit = parseUnit(unitField.get)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       return errorResponse(400, "Bad Request", e.msg)
   scene.allowFsImport = false
   scene.maxStatements = 1024
@@ -212,7 +212,7 @@ proc handleEval*(body: seq[byte]): HttpResponse =
 
   if format == "text":
     var resp = textResponse(200, "OK", obs.text)
-    resp.headers.add ("X-Sculta-Exec-Ms", execMsHeader(ms))
+    resp.headers.add ("X-Drawingbadger-Exec-Ms", execMsHeader(ms))
     return resp
   if format == "json":
     var parts = newJObject()
@@ -229,7 +229,7 @@ proc handleEval*(body: seq[byte]): HttpResponse =
       "diff": obs.diff,
       "warnings": warns,
     })
-    resp.headers.add ("X-Sculta-Exec-Ms", execMsHeader(ms))
+    resp.headers.add ("X-Drawingbadger-Exec-Ms", execMsHeader(ms))
     return resp
 
   var core: coreScene.Scene
@@ -245,7 +245,7 @@ proc handleEval*(body: seq[byte]): HttpResponse =
     if format == "png":
       outBytes = renderPng(mesh, size)
     elif format == "svg":
-      let title = if part.isSome: part.get else: "SCULTA PART"
+      let title = if part.isSome: part.get else: "DRAWINGBADGER PART"
       outBytes = blueprintSvg(mesh, title, scene.unit)
     else:
       outBytes = coreScene.exportMeshBytes(core, mesh, format)
@@ -293,7 +293,7 @@ proc handleProcess*(body: seq[byte]): HttpResponse =
   if unitField.isSome:
     try:
       outUnit = parseUnit(unitField.get)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       return errorResponse(400, "Bad Request", e.msg)
   # glTF positions are always metres (and `.glb` export scales back to
   # metres), so convert them to the requested unit like `load()` does.

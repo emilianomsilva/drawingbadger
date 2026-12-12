@@ -1,7 +1,7 @@
 ## LSCM (Least Squares Conformal Maps) UV Unwrapping + Rotating-Calipers
 ## orientation + MaxRects atlas packing.
 ##
-## Port of `sculta-core/src/uv.rs`. Populates `Face.uvs` for non-overlapping
+## Port of `drawingbadger-core/src/uv.rs`. Populates `Face.uvs` for non-overlapping
 ## `[0, 1]^2` game-engine / baking-ready `TEXCOORD_0` export.
 
 import std/[algorithm, deques, math, options, sequtils, sets, tables]
@@ -1655,7 +1655,7 @@ func unwrapLscmInner(
 ## coordinates directly onto `m.faces[fi].uvs`.
 proc unwrapLscm*(m: var PolyMesh, angleDeg: float, margin: float32): UvStats =
   if m.faces.len == 0 or m.verts.len == 0:
-    raise newException(ScultaError, "unwrap: empty mesh")
+    raise newException(DrawingbadgerError, "unwrap: empty mesh")
   let prep = newUvMeshPrep(m)
   let arm = predictPolicyArmCached(
     m, angleDeg, prep.faceN, prep.faceC, prep.faceA, prep.totalArea, prep.adj)
@@ -1666,7 +1666,7 @@ proc unwrapLscm*(m: var PolyMesh, angleDeg: float, margin: float32): UvStats =
 proc unwrapLscmWithPolicy*(
     m: var PolyMesh, angleDeg: float, margin: float32, policy: UvPolicy): UvStats =
   if m.faces.len == 0 or m.verts.len == 0:
-    raise newException(ScultaError, "unwrap: empty mesh")
+    raise newException(DrawingbadgerError, "unwrap: empty mesh")
   let prep = newUvMeshPrep(m)
   var oracle: seq[SplitOracleGroup] = @[]
   unwrapLscmInner(m, prep, angleDeg, margin, policy, oracle, false)

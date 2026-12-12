@@ -1,7 +1,7 @@
-## `sculta-print`: CLI and opt-in MCP binary for 3D printing DFM audit,
+## `drawingbadger-print`: CLI and opt-in MCP binary for 3D printing DFM audit,
 ## orientation, diagnostic heatmaps, and slicer-ready `.3mf` / `.step` export.
 ##
-## Port of `sculta-print/src/main.rs`: subcommand dispatch, flags, exit
+## Port of `drawingbadger-print/src/main.rs`: subcommand dispatch, flags, exit
 ## codes (0 success, 1 runtime error, 2 usage error, 3 DFM fail) and output
 ## formatting.
 
@@ -12,7 +12,7 @@ import builderbadger/core/[errors, fs_roots, vecmath]
 import builderbadger/print/[dfm, errors, export_3mf, lib, mcp, orient,
   profiles, units]
 
-const PrintVersion = "0.4.2"
+const PrintVersion = "0.1.0"
 
 type
   CliError = object of CatchableError
@@ -34,17 +34,17 @@ proc cliErrFromPrint(e: ref PrintError): ref CliError =
   result.code = code
 
 proc helpText(): string =
-  "sculta-print " & PrintVersion &
-    " — pure-Rust 3D printing DFM audit, orientation & .3mf/.step export\n" &
+  "drawingbadger-print " & PrintVersion &
+    " — pure-Nim 3D printing DFM audit, orientation & .3mf/.step export\n" &
     "\n" &
     "USAGE:\n" &
-    "sculta-print check <input|-> [--printer <id>] [--material <id>] [--unit m|mm|auto] [--scale <f64>] [--heatmap <path.png>] [--skip-wall-thickness] [--layer-height <f64>] [--nozzle <f64>] [--json] [--detail summary|compact|full] [--include-faces]\n" &
-    "sculta-print orient <input|-> [--printer <id>] [--material <id>] [--unit m|mm|auto] [--scale <f64>] [--layer-height <f64>] [--nozzle <f64>] [--out <path>] [--json] [--detail summary|compact|full] [--include-faces]\n" &
-    "sculta-print export <input|-> --out <path.(3mf|step|stl|obj|glb)> [--printer <id>] [--material <id>] [--unit m|mm|auto] [--scale <f64>] [--layer-height <f64>] [--nozzle <f64>] [--orient] [--no-thumbnail] [--modifier <part>] [--json]\n" &
-    "sculta-print profiles [--tech fdm|sla|msla|sls] [--json]\n" &
-    "sculta-print --mcp [--root DIR]...   (or SCULTA_MCP_ROOT=DIR[:DIR]) limit MCP file access to DIR\n" &
-    "sculta-print --version\n" &
-    "sculta-print --help"
+    "drawingbadger-print check <input|-> [--printer <id>] [--material <id>] [--unit m|mm|auto] [--scale <f64>] [--heatmap <path.png>] [--skip-wall-thickness] [--layer-height <f64>] [--nozzle <f64>] [--json] [--detail summary|compact|full] [--include-faces]\n" &
+    "drawingbadger-print orient <input|-> [--printer <id>] [--material <id>] [--unit m|mm|auto] [--scale <f64>] [--layer-height <f64>] [--nozzle <f64>] [--out <path>] [--json] [--detail summary|compact|full] [--include-faces]\n" &
+    "drawingbadger-print export <input|-> --out <path.(3mf|step|stl|obj|glb)> [--printer <id>] [--material <id>] [--unit m|mm|auto] [--scale <f64>] [--layer-height <f64>] [--nozzle <f64>] [--orient] [--no-thumbnail] [--modifier <part>] [--json]\n" &
+    "drawingbadger-print profiles [--tech fdm|sla|msla|sls] [--json]\n" &
+    "drawingbadger-print --mcp [--root DIR]...   (or DRAWINGBADGER_MCP_ROOT=DIR[:DIR]) limit MCP file access to DIR\n" &
+    "drawingbadger-print --version\n" &
+    "drawingbadger-print --help"
 
 type
   JsonDetail = enum
@@ -581,7 +581,7 @@ proc runCli(args: seq[string]): int =
     return 0
   case args[0]
   of "-V", "--version", "version":
-    stdout.writeLine("sculta-print " & PrintVersion)
+    stdout.writeLine("drawingbadger-print " & PrintVersion)
     0
   of "--mcp":
     var envRoot: Option[string] = none(string)
@@ -590,7 +590,7 @@ proc runCli(args: seq[string]): int =
     var roots: seq[string] = @[]
     try:
       roots = parseMcpRootArgs(args[1..^1], envRoot)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       usageErr(e.msg)
     runMcpStdioWithRoots(roots)
     0
@@ -604,7 +604,7 @@ proc runCli(args: seq[string]): int =
     runProfiles(args[1..^1])
   else:
     usageErr("unknown subcommand '" & args[0] &
-      "'. Run `sculta-print --help`.")
+      "'. Run `drawingbadger-print --help`.")
 
 proc main() =
   let args = commandLineParams()
@@ -619,7 +619,7 @@ proc main() =
     let wrapped = cliErrFromPrint(e)
     stderr.writeLine("ERR: " & normalizeGotFloats(wrapped.msg))
     quit(wrapped.code)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     stderr.writeLine("ERR: " & normalizeGotFloats(e.msg))
     quit(1)
   except CatchableError as e:

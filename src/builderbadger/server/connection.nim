@@ -1,5 +1,5 @@
 ## Connection handling and routing: `handle_connection` / `send_503` /
-## `send_read_line_error` from `crates/sculta-server/src/main.rs`.
+## `send_read_line_error` from `crates/drawingbadger-server/src/main.rs`.
 ##
 ## One request per connection (`Connection: close`). Reading is bounded
 ## by a 15-second deadline shared by the request line, headers and body;
@@ -60,7 +60,7 @@ proc routeRequest*(httpMethod: string, target: string, body: seq[byte],
     if hasTopic:
       try:
         return textResponse(200, "OK", specTopic(topicVal))
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         return errorResponse(400, "Bad Request", e.msg)
     elif query.split('&').anyIt(it == "gbnf=1"):
       return textResponse(200, "OK", SPEC_PIPE_GBNF)

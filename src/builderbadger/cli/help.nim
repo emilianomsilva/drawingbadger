@@ -1,16 +1,16 @@
-## `sculta --help` text, byte-identical to the reference CLI.
+## `drawingbadger --help` text, byte-identical to the reference CLI.
 
-const HelpText* = """sculta 0.4.6 — pure-Rust headless 3D polyhedral modeling engine for AI agents
+const HelpText* = """drawingbadger 0.1.0 — pure-Nim headless 3D polyhedral modeling engine for AI agents
 
 USAGE:
-sculta eval [--scene] [--out FILE] [--render PNG] [--view VIEW] [--size 512] [--draw SVG] [--unit UNIT] [--strict|--no-strict] [--no-fs] [--allow-import-dir DIR] [--critique] [--profile general|mechanical|print] [--raw-box] [--pivot origin|center|base] [--smooth DEG] [--json] [--dialect pipe|compact] [file|-]
-sculta lint [--unit UNIT] [--profile general|mechanical|print] [--strict|--no-strict] [--no-fs] [--allow-import-dir DIR] [--raw-box] [--contact-tolerance LEN] [--report-disjoint] [--json] [--dialect pipe|compact] [file|-]
-sculta render [--scene] [--no-fs] [--allow-import-dir DIR] [--size 512] [--view quad|front|back|right|left|top|iso] --out preview.png [file|-]
-sculta draw [--scene] [--no-fs] [--allow-import-dir DIR] --out blueprint.svg [file|-]
-sculta inspect [--unit m|cm|mm|um|in|ft] [--yup|--no-yup] [--json] <file.(glb|obj|stl)>
-sculta spec [--dialect pipe|compact] [--topic deform|curves|uv|remesh|scene] [--gbnf]
-sculta version | --version | -V
-sculta --help
+drawingbadger eval [--scene] [--out FILE] [--render PNG] [--view VIEW] [--size 512] [--draw SVG] [--unit UNIT] [--strict|--no-strict] [--no-fs] [--allow-import-dir DIR] [--critique] [--profile general|mechanical|print] [--raw-box] [--pivot origin|center|base] [--smooth DEG] [--json] [--dialect pipe|compact] [file|-]
+drawingbadger lint [--unit UNIT] [--profile general|mechanical|print] [--strict|--no-strict] [--no-fs] [--allow-import-dir DIR] [--raw-box] [--contact-tolerance LEN] [--report-disjoint] [--json] [--dialect pipe|compact] [file|-]
+drawingbadger render [--scene] [--no-fs] [--allow-import-dir DIR] [--size 512] [--view quad|front|back|right|left|top|iso] --out preview.png [file|-]
+drawingbadger draw [--scene] [--no-fs] [--allow-import-dir DIR] --out blueprint.svg [file|-]
+drawingbadger inspect [--unit m|cm|mm|um|in|ft] [--yup|--no-yup] [--json] <file.(glb|obj|stl)>
+drawingbadger spec [--dialect pipe|compact] [--topic deform|curves|uv|remesh|scene] [--gbnf]
+drawingbadger version | --version | -V
+drawingbadger --help
 
 KEY OPTIONS:
 --scene               Export/render/draw ALL named parts together
@@ -32,8 +32,8 @@ and ortho_height or fov_y_degrees)
 --smooth DEG          Default auto-smooth angle for parts that never call smooth()/flat() (0 = flat)
 
 EXAMPLES:
-sculta eval --scene --out scene.glb --render preview.png scene.sculta
-sculta spec --topic deform     # also: curves, uv, remesh, scene
+drawingbadger eval --scene --out scene.glb --render preview.png scene.drawingbadger
+drawingbadger spec --topic deform     # also: curves, uv, remesh, scene
 
 EXIT CODES:
 0  Success

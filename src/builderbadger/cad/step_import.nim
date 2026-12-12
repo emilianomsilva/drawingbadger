@@ -1,6 +1,6 @@
 ## ISO 10303-21 STEP AP203/AP214/AP242 parser, inspector, and analytic importer.
 ##
-## Port of `sculta-cad/src/step_import.rs`. Reads STEP Part 21 files to extract:
+## Port of `drawingbadger-cad/src/step_import.rs`. Reads STEP Part 21 files to extract:
 ## - Model length unit (`SI_UNIT` / `CONVERSION_BASED_UNIT`)
 ## - `PRODUCT` & `NEXT_ASSEMBLY_USAGE_OCCURRENCE` assembly hierarchy
 ## - `COLOUR_RGB` / `PRESENTATION_STYLE_ASSIGNMENT` / `STYLED_ITEM` materials
@@ -1537,7 +1537,7 @@ proc buildScene(doc: ParsedStep): Scene =
       # Rust `scene.set_part(...)?` surfaces failures as `CadError::Scene`.
       try:
         discard result.setPart(name, m)
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(CadSceneError, e.msg)
       inc added
 
@@ -1551,7 +1551,7 @@ proc buildScene(doc: ParsedStep): Scene =
           let m = tessellate(nurbsOpt.get, defaultNurbsTessOptions())
           try:
             discard result.setPart("nurbs_" & $id, m)
-          except ScultaError as e:
+          except DrawingbadgerError as e:
             raise newException(CadSceneError, e.msg)
           inc added
 

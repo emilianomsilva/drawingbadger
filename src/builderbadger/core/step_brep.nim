@@ -1,6 +1,6 @@
 ## Polyhedral-witnessed implicit lifting for analytic B-Rep STEP (AP214).
 ##
-## Port of `sculta-core/src/step_brep.rs`. Sculta's watertight `PolyMesh` is a
+## Port of `drawingbadger-core/src/step_brep.rs`. Drawingbadger's watertight `PolyMesh` is a
 ## certified topological homotopy witness: each face's optional `SurfaceRef`
 ## is validated geometrically, faces are clustered across manifold edges into
 ## B-Rep regions, boundary chains lift to exact `LINE` / `CIRCLE` / `ELLIPSE`

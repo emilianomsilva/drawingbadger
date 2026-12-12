@@ -1,6 +1,6 @@
 ## Parametric schema extraction, bounded overrides, drift diffs and re-eval.
 ##
-## Golden values captured from the Rust reference `sculta-cad params` on the
+## Golden values captured from the Rust reference `drawingbadger-cad params` on the
 ## same script.
 
 import std/[options, strutils, tables, unittest]

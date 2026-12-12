@@ -1,4 +1,4 @@
-## Mesh export adapter for the `sculta` CLI.
+## Mesh export adapter for the `drawingbadger` CLI.
 ##
 ## Wraps the core exporters with the CLI's unit, pivot and smoothing
 ## handling, multi-part scene exports, and the reference error messages.
@@ -12,7 +12,7 @@ import ../core/[errors, export_opts, exporters, instancing, invariants, mesh,
 import ./[ioerr, scenestate]
 
 ## Version written into glTF provenance (tracks the reference crate).
-const PortVersion = "0.4.6"
+const PortVersion = "0.1.0"
 
 ## Name of the last-modified part (ordered-table insertion order is the best
 ## signal the current language layer exposes).
@@ -85,9 +85,9 @@ proc patchGlbJsonPrefixed(
       (if e.msg.startsWith("operation failed: "): e.msg
        else: "operation failed: " & e.msg))
 
-proc scultaExtras(inv: MeshInvariants, pivotLabel: string): JsonNode =
+proc drawingbadgerExtras(inv: MeshInvariants, pivotLabel: string): JsonNode =
   %*{
-    "sculta": {
+    "drawingbadger": {
       "watertight": inv.watertight,
       "non_manifold_edges": inv.nonManifoldEdges,
       "components": inv.components,
@@ -103,11 +103,11 @@ proc addGlbProvenance(
 ): seq[byte] =
   patchGlbJsonPrefixed(glb, proc(root: var JsonNode) =
     let asset = root["asset"]
-    asset["generator"] = %("sculta-core " & PortVersion)
+    asset["generator"] = %("drawingbadger-core " & PortVersion)
     if not asset.hasKey("extras") or asset["extras"].kind != JObject:
       asset["extras"] = newJObject()
-    asset["extras"]["sculta_unit"] = %($unit)
-    asset["extras"]["sculta_version"] = %PortVersion
+    asset["extras"]["drawingbadger_unit"] = %($unit)
+    asset["extras"]["drawingbadger_version"] = %PortVersion
     if nodeExtras.len == 0:
       return
     if not root.hasKey("nodes") or root["nodes"].kind != JArray:
@@ -251,7 +251,7 @@ proc exportLast*(
     ensureBlendParent(path)
     try:
       writeBlendWithUnit(mesh, path, unit)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(
         ExportError,
         (if e.msg.startsWith("operation failed: "): e.msg
@@ -298,7 +298,7 @@ proc sceneGlbBytes(
     )
     if offset != Vec3Zero or m.pivot.isSome:
       anyPivot = true
-    nodeExtras.add (name, scultaExtras(compute(m), pivotLabel(m, pivot)))
+    nodeExtras.add (name, drawingbadgerExtras(compute(m), pivotLabel(m, pivot)))
   # Instances share one prototype mesh and keep their own placement.
   var protoRefs = initTable[string, ref PolyMesh]()
   for inst in instances:
@@ -357,7 +357,7 @@ proc exportScene*(
     ensureBlendParent(path)
     try:
       writeBlendFromGlbBytes(glb, path)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(
         ExportError,
         (if e.msg.startsWith("operation failed: "): e.msg

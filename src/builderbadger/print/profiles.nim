@@ -1,7 +1,7 @@
 ## Verified FDM, MSLA, and SLS printer profiles, material/filament profiles,
 ## and CNC Kitchen / Voron M2-M5 heat-set insert specifications.
 ##
-## Port of `sculta-print/src/profiles.rs`. Tables are built lazily once;
+## Port of `drawingbadger-print/src/profiles.rs`. Tables are built lazily once;
 ## lookup normalizes keys exactly like the Rust `normalize_key`
 ## (trim, lowercase, `-`/` `/`/` -> `_`) plus the alias maps.
 

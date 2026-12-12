@@ -1,9 +1,9 @@
 ## Startup configuration: `parse_args` / `parse_worker_count` from
-## `crates/sculta-server/src/main.rs`.
+## `crates/drawingbadger-server/src/main.rs`.
 ##
 ## Configuration sources, lowest to highest precedence: compiled-in
 ## defaults (`127.0.0.1:8080`, available-parallelism clamped to 1..8),
-## the `SCULTA_BIND` / `SCULTA_WORKERS` environment variables, then the
+## the `DRAWINGBADGER_BIND` / `DRAWINGBADGER_WORKERS` environment variables, then the
 ## `--bind`/`-b` and `--workers`/`-w` flags. `-h`/`--help` anywhere the
 ## parser reaches it prints the usage text and exits 0. Unknown arguments
 ## are ignored one at a time, exactly like the reference loop -- including
@@ -12,7 +12,7 @@
 
 import std/[cpuinfo, options]
 
-const ServerVersion* = "0.4.6"
+const ServerVersion* = "0.1.0"
   ## `env!("CARGO_PKG_VERSION")` in the reference (workspace version).
 
 const DefaultBind* = "127.0.0.1:8080"
@@ -81,9 +81,9 @@ proc defaultWorkerCount*(): int =
 ## The reference's string-literal `\` continuations strip the source
 ## indentation, so no line is indented in the actual output.
 proc helpText*(): string =
-  "sculta-server " & ServerVersion &
-    " \u2014 headless pure-Rust 3D HTTP microservice\n" &
-    "USAGE: sculta-server [--bind 127.0.0.1:8080] [--workers 4]\n" &
+  "drawingbadger-server " & ServerVersion &
+    " \u2014 headless pure-Nim 3D HTTP microservice\n" &
+    "USAGE: drawingbadger-server [--bind 127.0.0.1:8080] [--workers 4]\n" &
     "ENDPOINTS:\n" &
     "GET  /health\n" &
     "GET  /spec[?dialect=compact|gbnf=1|topic=deform|curves|uv|remesh|scene]\n" &

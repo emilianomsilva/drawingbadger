@@ -35,7 +35,7 @@ suite "CLI engine":
     try:
       discard evaluateScript("a = box(1,", defaultEvalSettings())
       check false
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       check not isInvariantViolation(e)
 
   test "strict invariant error":
@@ -44,7 +44,7 @@ suite "CLI engine":
         "a = box(1,1,1) | cut(box(2,2,2))", defaultEvalSettings()
       )
       check false
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       check isInvariantViolation(e)
 
   test "non-strict self-intersection is reported in the observation":

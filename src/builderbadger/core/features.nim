@@ -1,7 +1,7 @@
 ## Deterministic geometric feature compiler ("compile at ingest, query compact
 ## facts").
 ##
-## Port of `sculta-core/src/features.rs`. Extracts compact, machine-verified
+## Port of `drawingbadger-core/src/features.rs`. Extracts compact, machine-verified
 ## CAD facts from any `PolyMesh` (including imported meshes) so agents can
 ## query mounting planes, cylindrical bores/bosses, symmetry, and wall
 ## thickness without blind coordinate guesswork.

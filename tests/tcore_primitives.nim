@@ -25,19 +25,19 @@ suite "primitives (extended)":
     var raised = false
     try:
       discard makeRevolve(@[(-1.0, 0.0), (1.0, 0.0)], 16, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
     raised = false
     try:
       discard makeRevolve(@[(0.0, 0.0)], 16, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
     raised = false
     try:
       discard makeRevolve(@[(0.0, 0.0), (Inf, 1.0)], 16, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -54,7 +54,7 @@ suite "primitives (extended)":
     var raised = false
     try:
       discard makePipe(1.0, 1.0, 2.0, 16, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -86,13 +86,13 @@ suite "primitives (extended)":
     var raised = false
     try:
       discard makeTube(@[vec3(0.0, 0.0, 0.0)], 0.5, 12, false, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
     raised = false
     try:
       discard makeTube(@[vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0)], 0.5, 12, false, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -121,7 +121,7 @@ suite "primitives (extended)":
     try:
       discard makeSweep(@[(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)],
         @[vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0)], false, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -142,13 +142,13 @@ suite "primitives (extended)":
     var raised = false
     try:
       discard makeLoft(@[(0.0, sq)], 24, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
     raised = false
     try:
       discard makeLoft(@[(0.0, sq), (0.0, sq)], 24, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -178,14 +178,14 @@ suite "primitives (extended)":
     var raised = false
     try:
       discard makeSheet(@[@[vec3(0.0, 0.0, 0.0)]], 0.1, false, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
     raised = false
     try:
       discard makeSheet(@[@[vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0)],
         @[vec3(0.0, 1.0, 0.0), vec3(1.0, 1.0, 0.0)]], 0.0, false, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -203,7 +203,7 @@ suite "primitives (extended)":
     var raised = false
     try:
       discard makeThread(0.5, 0.4, 0.2, 2.0, 24, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -219,14 +219,14 @@ suite "primitives (extended)":
     var raised = false
     try:
       discard makeText3d("A?", 1.0, 0.2, 1)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raised = true
       check "'?'" in e.msg
     check raised
     raised = false
     try:
       discard makeText3d("   ", 1.0, 0.2, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -235,7 +235,7 @@ suite "primitives (extended)":
     var msg = ""
     try:
       discard makeText3d("Aç", 0.5, 0.1, 1)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       msg = e.msg
     check msg ==
       "text3d: unsupported character(s) 'ç' (the built-in font has A-Z, 0-9, space and - . _ : only)"
@@ -248,7 +248,7 @@ suite "primitives (extended)":
     var msg = ""
     try:
       discard makeText3d("éé", 0.5, 0.1, 1)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       msg = e.msg
     check "'é'" in msg
     check msg.count("'é'") == 1
@@ -257,12 +257,12 @@ suite "primitives (extended)":
     var msg = ""
     try:
       discard makeText3d("A\tB", 0.5, 0.1, 1)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       msg = e.msg
     check "'\\t'" in msg
     msg = ""
     try:
       discard makeText3d("A" & char(1), 0.5, 0.1, 1)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       msg = e.msg
     check "'\\u{1}'" in msg

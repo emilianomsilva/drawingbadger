@@ -1,6 +1,6 @@
 ## 4-wide SoA AABB bounding volume hierarchy.
 ##
-## Port of `sculta-core/src/bvh4.rs`. The original packs four child AABBs in
+## Port of `drawingbadger-core/src/bvh4.rs`. The original packs four child AABBs in
 ## `[f32; 4]` SoA lanes and tests them with 128-bit SIMD. This port keeps the
 ## same 4-lane layout and per-lane IEEE-754 f32 arithmetic, evaluated scalar
 ## lane by lane: identical values, no fast-math, and the same outward rounding.

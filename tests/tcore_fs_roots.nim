@@ -8,17 +8,17 @@ suite "fs_roots":
     check parseMcpRootArgs([], none(string)).len == 0
     check parseMcpRootArgs(["--root", "/tmp"], none(string)).len == 1
     check parseMcpRootArgs(["--root=/tmp", "--root", "/"], none(string)).len == 2
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard parseMcpRootArgs(["--roots", "/tmp"], none(string))
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard parseMcpRootArgs(["--root"], none(string))
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard parseMcpRootArgs(["--root="], none(string))
     check parseMcpRootArgs([], some("/tmp")).len == 1
 
   test "roots_fail_closed":
     let dir = getTempDir()
-    let missing = getTempDir() / "sculta-no-such-root-folder"
+    let missing = getTempDir() / "drawingbadger-no-such-root-folder"
 
     # Unset or empty: unrestricted, as before.
     check parseRootsFrom([], none(string)).len == 0
@@ -43,18 +43,18 @@ suite "fs_roots":
       var refused = false
       try:
         discard parseRootsFrom(args, env)
-      except ScultaError:
+      except DrawingbadgerError:
         refused = true
       check refused
-      # sculta-print and sculta-cad read the same environment variable.
+      # drawingbadger-print and drawingbadger-cad read the same environment variable.
       if args.len == 0:
         var mcpRefused = false
         try:
           discard parseMcpRootArgs([], env)
-        except ScultaError:
+        except DrawingbadgerError:
           mcpRefused = true
         check mcpRefused
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard parseMcpRootArgs(["--root", missing], none(string))
 
   test "normalize_lexically":
@@ -71,7 +71,7 @@ suite "fs_roots":
     check canonicalPath(".") == getCurrentDir()
 
   test "canonical_path_follows_symlinks":
-    let base = getTempDir() / "sculta-fs-roots-test"
+    let base = getTempDir() / "drawingbadger-fs-roots-test"
     removeDir(base)
     createDir(base / "real")
     createDir(base / "real" / "sub")
@@ -86,7 +86,7 @@ suite "fs_roots":
     # Rust `std::fs::canonicalize` (scene `resolve_import_path`): missing
     # and dangling paths are errors, unlike dangling-tolerant
     # `canonical_path` used for not-yet-created outputs.
-    let base = getTempDir() / "sculta-canonicalize-test"
+    let base = getTempDir() / "drawingbadger-canonicalize-test"
     removeDir(base)
     createDir(base / "real")
     writeFile(base / "real" / "file.txt", "x")
@@ -99,19 +99,19 @@ suite "fs_roots":
     var msg = ""
     try:
       discard canonicalizePath(base / "does-not-exist")
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       msg = e.msg
     check msg == "No such file or directory (os error 2)"
     msg = ""
     try:
       discard canonicalizePath(base / "dangling")
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       msg = e.msg
     check msg == "No such file or directory (os error 2)"
     msg = ""
     try:
       discard canonicalizePath(base / "loop")
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       msg = e.msg
     check msg == "Too many levels of symbolic links (os error 40)"
     # A plain file used as a directory reports the real errno (ENOTDIR),
@@ -119,12 +119,12 @@ suite "fs_roots":
     msg = ""
     try:
       discard canonicalizePath(base / "real" / "file.txt" / "sub")
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       msg = e.msg
     check msg == "Not a directory (os error 20)"
 
   test "check_inside_roots":
-    let base = getTempDir() / "sculta-fs-roots-check"
+    let base = getTempDir() / "drawingbadger-fs-roots-check"
     removeDir(base)
     createDir(base / "allowed")
     createDir(base / "outside")
@@ -135,7 +135,7 @@ suite "fs_roots":
     var refused = false
     try:
       checkInsideRoots(roots, base / "outside" / "file.glb", "output path")
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       refused = true
       check "outside the allowed --root" in e.msg
     check refused

@@ -1,6 +1,6 @@
 ## Language specs, topic help and dialect selection.
 ##
-## Port of the public constants and helpers in `sculta-lang/src/lib.rs`.
+## Port of the public constants and helpers in `drawingbadger-lang/src/lib.rs`.
 
 import std/[options, strutils]
 import ../core/errors
@@ -11,18 +11,18 @@ type
     dkPipe,
     dkCompact
 
-## Parse a dialect name (`pipe`, `sculta-pipe`, `a`, `default`, `compact`,
-## `dsl`, `sculta-dsl`, `b`), case-insensitively.
+## Parse a dialect name (`pipe`, `drawingbadger-pipe`, `a`, `default`, `compact`,
+## `dsl`, `drawingbadger-dsl`, `b`), case-insensitively.
 proc parseDialect*(s: string): Dialect =
   case s.toLowerAscii()
-  of "pipe", "sculta-pipe", "a", "default": dkPipe
-  of "compact", "dsl", "sculta-dsl", "b": dkCompact
+  of "pipe", "drawingbadger-pipe", "a", "default": dkPipe
+  of "compact", "dsl", "drawingbadger-dsl", "b": dkCompact
   else:
     raise newException(
-      ScultaError, "unknown dialect '" & s & "' (use 'pipe' or 'compact')")
+      DrawingbadgerError, "unknown dialect '" & s & "' (use 'pipe' or 'compact')")
 
 ## Formal GBNF grammar for zero-syntax-error constrained decoding.
-const SPEC_PIPE_GBNF* = """# Formal GBNF (llama.cpp / XGrammar / vLLM) Constrained-Decoding Grammar for Sculta-Pipe
+const SPEC_PIPE_GBNF* = """# Formal GBNF (llama.cpp / XGrammar / vLLM) Constrained-Decoding Grammar for Drawingbadger-Pipe
 # Guarantees 0% syntax errors under grammar-constrained LLM generation.
 
 root       ::= ws-nl (stmt (nl stmt)*)? ws-nl
@@ -70,8 +70,8 @@ ws-nl      ::= ([ \t\r\n] | "#" [^\n]* "\n")*
 ws         ::= [ \t]*
 """
 
-## Concise reference for Sculta-Pipe.
-const SPEC_PIPE* = """Sculta-Pipe (Z-up, watertight, default m; scalars persist):
+## Concise reference for Drawingbadger-Pipe.
+const SPEC_PIPE* = """Drawingbadger-Pipe (Z-up, watertight, default m; scalars persist):
 name = expr | op (multi-line |; _tmp local; del("name"); def f(a=1)=expr; [e for i in range(n)] (a mesh list pipes as its union; add/cut/union([..])); math +-*/ sqrt sin cos tan asin acos atan atan2 abs pi; last exports; pass --scene (CLI) or scene=true (MCP) to export/render ALL parts).
 Prims (at=(x,y,z)|[...], z0=Z, rot=(rx,ry,rz)):
 box(sx,sy,sz) cyl(r,h,segs=32,axis=z) [6:k*60deg] cone(r0,r1,h,segs=32) sphere(r,segs=32,rings=) torus(R,r,segs=32,rings=) pipe(ro,ri,h)
@@ -84,8 +84,8 @@ move(x,y,z) rot(rx,ry,rz) scale(sx,sy,sz) align(x|y|z,min|center|max,val) on(bas
 mat(name,color=(r,g,b[,a]),metallic=0,roughness=0.5,alpha=1,emissive=(r,g,b),transmission=0,double_sided=false) color(r,g,b[,a]) smooth(angle=35) flat() group(path) inst(p,at=,rot=,group=) units("mm") [m|cm|mm|um|in|ft] clearance(a,b) section(part,z) features(part)
 Topics (inspect): deform(solidify,deform) curves(bezier,nurbs,sweep) uv(unwrap,decimate,vcolor) remesh(remesh,bisect,load) scene(group,inst)"""
 
-## Concise reference and EBNF for Sculta-DSL (compact positional notation).
-const SPEC_COMPACT* = """Sculta-DSL (Z-up, default meters, watertight 3D line DSL; last modified part exports):
+## Concise reference and EBNF for Drawingbadger-DSL (compact positional notation).
+const SPEC_COMPACT* = """Drawingbadger-DSL (Z-up, default meters, watertight 3D line DSL; last modified part exports):
 EBNF:
   stmt := 'new' ID prim | ('add'|'sub'|'int') ID (ID|prim) ['@' x y z (',' x y z)*] | mod | tx
   prim := 'box' sx sy sz [opts] | 'cyl' r h [segs] [ax] [opts] | 'cone' r0 r1 h [segs] [ax] [opts]
@@ -123,40 +123,40 @@ proc opUsageHint*(name: string): Option[string] =
 proc specTopic*(topic: string): string =
   case topic.strip().toLowerAscii()
   of "deform":
-    "Sculta-Pipe // Deform & Solidify:\n" &
+    "Drawingbadger-Pipe // Deform & Solidify:\n" &
       "- `solidify(t, offset=-1.0, open_top=false)` — true vertex-normal offset shell (safe on concave/curved shapes)\n" &
       "- `deform(\"bend\"|\"twist\"|\"taper\", axis=x|y|z, angle=45, factor=0.5, subdivs=0)` — auto-subdivides & deforms\n" &
       "- `deform(\"curve\", path=[(x,y,z),...], axis=x|y|z)` — parallel-transport curve warp (accepts `bezier()`/`nurbs()`)\n" &
       "- `deform(\"lattice\", corners=[8 Vec3 points in (x,y,z) bit order: 000,100,010,110,001,101,011,111])` — trilinear 3D FFD cage"
   of "curves":
-    "Sculta-Pipe // Curves & Sketch Holes:\n" &
+    "Drawingbadger-Pipe // Curves & Sketch Holes:\n" &
       "- `bezier([(x,y,z),...], segs=24)` -> returns 3D path list for `tube()`, `sweep()`, `deform(\"curve\")`\n" &
       "- `nurbs([(x,y,z),...], degree=3, segs=32, weights=)` -> clamped Cox-de Boor NURBS 3D path\n" &
       "- `extrude2d(outer, z0, z1, holes=[[(x,y),...], ...])` -> watertight extrusion with inner holes (no booleans)\n" &
       "- `sweep(profile2d, path3d, scale_end=1.0, twist=0.0, closed=false)` -> tapered/twisted 3D rail sweep"
   of "uv", "normals":
-    "Sculta-Pipe // Smooth Normals & LSCM UVs:\n" &
+    "Drawingbadger-Pipe // Smooth Normals & LSCM UVs:\n" &
       "- `smooth(angle=35, weighted=true)` / `flat()` — auto-smooth & area/angle-weighted normals in GLB\n" &
       "- Bare `smooth(50)` or bare `flat()` (no part) changes the default for every part that never calls `smooth()`/`flat()`\n" &
-      "- `unwrap(angle=45, margin=0.01)` — pure-Rust LSCM conformal UV unwrap + MaxRects atlas pack into [0,1]^2\n" &
+      "- `unwrap(angle=45, margin=0.01)` — pure-Nim LSCM conformal UV unwrap + MaxRects atlas pack into [0,1]^2\n" &
       "- `vcolor(color=, low=, high=, axis=z, sun=, shadow=, ambient=0.35, steps=0, ao=0, faces=, multiply=false)` — bake per-corner vertex colors (gradients, directional/toon ramps, base/underside AO) exported as glTF 2.0 `COLOR_0`\n" &
       "- `decimate(ratio=0.5, faces=)` — Link-Condition QEM LOD reduction keeping WT=ok NM=0"
   of "remesh":
-    "Sculta-Pipe // Remesh, Bisect & Import:\n" &
+    "Drawingbadger-Pipe // Remesh, Bisect & Import:\n" &
       "- `remesh(voxel_size=0.0)` — Surface Nets voxel remesh (0 = auto diag/28; heals dirty/multi-shell meshes to watertight)\n" &
       "- `bisect(normal=(0,0,1), offset=0.0, clear_inner=false)` — exact watertight half-space plane cut + planar cap\n" &
-      "- `load(\"path.glb|obj|stl\")` — import external 3D asset (or uploaded key in sculta-server)\n" &
+      "- `load(\"path.glb|obj|stl\")` — import external 3D asset (or uploaded key in drawingbadger-server)\n" &
       "- `features(part)` — compile & cache compact CAD facts (planes, bores/bosses, symmetry, wall thickness)"
   of "scene":
-    "Sculta-Pipe // Multi-Object Scene Graph, Hierarchy & Instancing:\n" &
+    "Drawingbadger-Pipe // Multi-Object Scene Graph, Hierarchy & Instancing:\n" &
       "- `part = expr | group(\"pavilion/drum\")` or `group(\"pavilion/drum\", [\"a\", \"b\"])` — build nested glTF parent/child node hierarchies with zero booleans.\n" &
       "- `inst(proto, at=[(x,y,z),...], rot=[(rx,ry,rz),...], scale=..., group=\"pavilion/grille\", name=\"bar\")` — spawn lightweight instances sharing 1 `Arc<PolyMesh>` prototype (O(1) RAM, 1-line observe summary, shared glTF mesh).\n" &
       "- Automatic O(V) GLB deduplication also collapses identical/translated/rotated/scaled parts into 1 shared glTF mesh automatically.\n" &
       "- Engine-ready GLB nodes: bare `pivot(\"base\"|\"center\"|\"origin\")` sets every node's origin (geometry is stored relative to it; world placement unchanged); per part `| pivot(\"base\")` or a hinge point `| pivot((x,y,z))` (set last). A scene that uses pivots keeps one mesh per part (no deduplication).\n" &
-      "- Pass `scene: true` to MCP `export` (or `--scene` in `sculta eval` / `sculta render` / `sculta draw`) to export ALL named parts & instances together (`.glb`/`.blend` hierarchy, `.obj` `o <name>` groups, multi-`<object>` `.3mf`, multi-solid `.step`, combined `.stl`, and full-scene `.png`/`.svg` previews). Without `--scene`, only the last-modified part exports.\n" &
+      "- Pass `scene: true` to MCP `export` (or `--scene` in `drawingbadger eval` / `drawingbadger render` / `drawingbadger draw`) to export ALL named parts & instances together (`.glb`/`.blend` hierarchy, `.obj` `o <name>` groups, multi-`<object>` `.3mf`, multi-solid `.step`, combined `.stl`, and full-scene `.png`/`.svg` previews). Without `--scene`, only the last-modified part exports.\n" &
       "- Prefix temporary/helper meshes with `_` (e.g. `_bar = ...`) so they stay local and do not appear in `scene.parts` or `scene: true` exports; remove an existing named part or instance set with `del(\"name\")`."
   else:
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "unknown spec topic '" & topic.strip().toLowerAscii() &
         "' (valid: deform, curves, uv, remesh, scene)")

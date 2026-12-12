@@ -96,9 +96,9 @@ suite "export_opts":
     let opts = newGlbOptions(true, Unit.Millimeter)
     let glb = writeGlbBytesOpts(m, opts)
     let root = glbJson(glb)
-    check root["asset"]["generator"].getStr == "sculta-core 0.4.6"
-    check root["asset"]["extras"]["sculta_unit"].getStr == "mm"
-    check root["asset"]["extras"]["sculta_version"].getStr == "0.4.6"
+    check root["asset"]["generator"].getStr == "drawingbadger-core 0.1.0"
+    check root["asset"]["extras"]["drawingbadger_unit"].getStr == "mm"
+    check root["asset"]["extras"]["drawingbadger_version"].getStr == "0.1.0"
 
   test "glb_nodes_with_extras":
     let m = makeBox(1.0, 1.0, 1.0, 1)

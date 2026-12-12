@@ -55,7 +55,7 @@ suite "MCP file-access roots":
       var got = ""
       try:
         discard parseRootsFrom(args, env)
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         got = e.msg
       check got.contains(message)
     removeTree(base)
@@ -69,13 +69,13 @@ suite "MCP file-access roots":
     var dotdotErr = ""
     try:
       checkInsideRoots(roots, root / ".." / "outside" / "b.stl", "output path")
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       dotdotErr = e.msg
     check dotdotErr.contains("outside the allowed --root")
     var absErr = ""
     try:
       checkInsideRoots(roots, outside / "c.stl", "output path")
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       absErr = e.msg
     check absErr.contains("outside the allowed --root")
     removeTree(base)
@@ -90,14 +90,14 @@ suite "MCP file-access roots":
       var viaLink = ""
       try:
         checkInsideRoots(roots, root / "link" / "d.stl", "output path")
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         viaLink = e.msg
       check viaLink.contains("outside the allowed --root")
       createSymlink(outside / "new_outside.stl", root / "dangling.stl")
       var dangling = ""
       try:
         checkInsideRoots(roots, root / "dangling.stl", "output path")
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         dangling = e.msg
       check dangling.contains("outside the allowed --root")
       removeTree(base)

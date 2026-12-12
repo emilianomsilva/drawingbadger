@@ -1,7 +1,7 @@
 ## Pure-Nim Design for Manufacturing (DFM) audit covering 9 physical
 ## printability checks with per-face severity classification (`FaceSeverity`).
 ##
-## Port of `sculta-print/src/dfm.rs`. Message text, thresholds and ordering
+## Port of `drawingbadger-print/src/dfm.rs`. Message text, thresholds and ordering
 ## match the Rust reference; float rendering in messages uses fixed-precision
 ## formatting identical to Rust's `{:.2}` / `{:.3}` forms.
 

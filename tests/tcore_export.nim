@@ -22,7 +22,7 @@ suite "export (extended)":
     let b = makeSphere(0.5, 8, 6, 2)
     let bytes = writeSceneObjBytes(@[("alpha", a), ("beta part", b)])
     let text = toString(bytes)
-    check text.startsWith("# Exported by sculta-core 0.4 (multi-object scene)\n")
+    check text.startsWith("# Exported by drawingbadger-core 0.1.0 (multi-object scene)\n")
     check "o alpha\n" in text
     # Whitespace in names becomes underscores.
     check "o beta_part\n" in text
@@ -181,9 +181,9 @@ suite "export (extended)":
       "nodes", "scene", "scenes"]
     for i in 0..<keys.len - 1:
       check text.find("\"" & keys[i] & "\"") < text.find("\"" & keys[i + 1] & "\"")
-    check text.find("sculta_unit") < text.find("sculta_version")
-    check text.find("sculta_version") < text.find("sculta_yup")
-    check "\"generator\":\"sculta-core 0.4.6\"" in text
+    check text.find("drawingbadger_unit") < text.find("drawingbadger_version")
+    check text.find("drawingbadger_version") < text.find("drawingbadger_yup")
+    check "\"generator\":\"drawingbadger-core 0.1.0\"" in text
 
   test "glb_accessor_minmax_formatting_single_vs_scene":
     # Single writer formats f32 with Display (`20`); scene writer via
@@ -199,17 +199,17 @@ suite "export (extended)":
   test "export_with_options_named_takes_glb_opts_path":
     # Regression: dotted `.glb` extension compared against "glb" made
     # the opts branch unreachable (plain writer fallback: mesh name
-    # "sculta_mesh", generator "sculta-core 0.4", no pivot handling).
+    # "drawingbadger_mesh", generator "drawingbadger-core 0.1.0", no pivot handling).
     var m = makeBox(40.0, 30.0, 5.0, 1)
     m.pivot = some(Pivot(kind: pkPoint, point: [20.0, 15.0, 2.5],
       pointLabel: "corner"))
     let opts = newGlbOptions(true, Unit.Meter)
-    let path = getTempDir() / "sculta-export-opts-test.glb"
+    let path = getTempDir() / "drawingbadger-export-opts-test.glb"
     defer: removeFile(path)
     exportMeshWithOptionsNamed(m, path, opts, "mypart")
     let text = glbJson(strToBytes(readFile(path)))
     check "\"name\":\"mypart\"" in text
-    check "\"generator\":\"sculta-core 0.4.6\"" in text
+    check "\"generator\":\"drawingbadger-core 0.1.0\"" in text
     # Pivot point (20, 15, 2.5) becomes the node translation (y-up:
     # x, z, -y), matching the Rust write_glb_nodes re-prepare path.
     check "\"translation\":[20.0,2.5,-15.0]" in text

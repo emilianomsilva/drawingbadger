@@ -57,7 +57,7 @@ suite "import":
     let bytes = writeGlbBytes(m, true)
     let parts = readGlbParts(bytes, none(bool))
     check parts.len == 1
-    check parts[0][0] == "sculta_mesh"
+    check parts[0][0] == "drawingbadger_mesh"
 
   test "obj_comments_and_negative_indices":
     let text = """
@@ -89,11 +89,11 @@ f 1/1/1 2/2/2 3/3/3 4/4/4
     var raised = false
     try:
       discard readObjBytes(toBytes("v 0 0 0\n"))
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
-    # Import failures carry the ImportError subtype (still a ScultaError,
-    # so existing `except ScultaError` handlers keep working).
+    # Import failures carry the ImportError subtype (still a DrawingbadgerError,
+    # so existing `except DrawingbadgerError` handlers keep working).
     raised = false
     try:
       discard readObjBytes(toBytes("v 0 0 0\n"))
@@ -109,13 +109,13 @@ f 1/1/1 2/2/2 3/3/3 4/4/4
     raised = false
     try:
       discard readObjBytes(toBytes("v 0 0 0\nf 1 2 3\n"))
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
     raised = false
     try:
       discard readObjBytes(toBytes("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 0 1 2\n"))
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -139,7 +139,7 @@ endsolid
     var raised = false
     try:
       discard readGlbBytes(toBytes("this is not a glb file at all!"))
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -151,6 +151,6 @@ endsolid
     var raised = false
     try:
       discard importMeshBytes(obj, ".xyz")
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised

@@ -21,7 +21,7 @@ suite "curves":
     var raised = false
     try:
       discard evalBezier3d(@[vec3(0.0, 0.0, 0.0)], 16)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -74,14 +74,14 @@ suite "curves":
     var raised = false
     try:
       discard makeExtrude2dWithHoles(@[(0.0, 0.0), (1.0, 0.0)], @[], 0.0, 1.0, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
     raised = false
     try:
       discard makeExtrude2dWithHoles(
         @[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)], @[], 0.0, 0.0, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -109,18 +109,18 @@ suite "curves":
     var raised = false
     try:
       discard makeGear(3, 1.0, 1.0, 20.0, 0.0, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
     raised = false
     try:
       discard makeGear(12, 1.0, 1.0, 20.0, 100.0, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
     raised = false
     try:
       discard makeGear(12, 0.0, 1.0, 20.0, 0.0, 1)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised

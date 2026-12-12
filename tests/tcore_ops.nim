@@ -30,7 +30,7 @@ suite "ops":
     var raised = false
     try:
       discard extrudeFaces(m, faceTag("nope"), 1.0, none(Vec3), 2)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -50,7 +50,7 @@ suite "ops":
     var raised = false
     try:
       discard insetFaces(m, faceTag("top"), 5.0, 0.0, 2)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -90,7 +90,7 @@ suite "ops":
     var raised = false
     try:
       discard shellSolid(m, 3.0, false, 2)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -103,7 +103,7 @@ suite "ops":
     var raised = false
     try:
       discard mirrorMesh(m, 'q', false, 2)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -152,7 +152,7 @@ suite "ops":
     var raised = false
     try:
       discard decimateMesh(makeBox(1.0, 1.0, 1.0, 1), 0.0, none(int), 2)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -187,7 +187,7 @@ suite "ops":
     bad.axis = 3
     try:
       discard opVcolor(m, bad)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
     raised = false
@@ -195,7 +195,7 @@ suite "ops":
     bad.steps = 1
     try:
       discard opVcolor(m, bad)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -254,7 +254,7 @@ suite "ops":
     var raised = false
     try:
       discard bevelEdges(m, EdgeSelector(kind: eskSharp, minDeg: 179.0), 0.1, 1, 2)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -284,7 +284,7 @@ suite "ops":
   test "decimate_matches_reference_exactly":
     # Regression for signed-volume drift: Rust BinaryHeap tie ordering must be
     # replicated exactly, or the collapse sequence (and volume) diverges.
-    # Reference (Rust sculta 0.4.6): V=182 F=360 vol=4.081.
+    # Reference (Rust oracle): V=182 F=360 vol=4.081.
     let s = makeSphere(1.0, 24, 16, 1)
     let d = decimateMesh(s, 0.5, none(int), 2)
     let inv = compute(d)

@@ -1,8 +1,8 @@
-## End-to-end `sculta-print` CLI and MCP stdio tests.
+## End-to-end `drawingbadger-print` CLI and MCP stdio tests.
 ##
-## Builds `src/sculta_print.nim` into a private temp dir, then checks exit
+## Builds `src/drawingbadger_print.nim` into a private temp dir, then checks exit
 ## codes, JSON shapes, heatmap/export files, and the JSON-RPC surface
-## (adapted from `sculta-print/tests/cli_and_mcp.rs`).
+## (adapted from `drawingbadger-print/tests/cli_and_mcp.rs`).
 
 import std/[algorithm, json, math, os, osproc, strutils, unittest]
 
@@ -11,16 +11,16 @@ import builderbadger/print/mcp
 const repoRoot = currentSourcePath().parentDir.parentDir
 
 let workDir = getTempDir() / ("tprint_cli_" & $getCurrentProcessId())
-let cliBin = workDir / "sculta_print"
+let cliBin = workDir / "drawingbadger_print"
 
 proc buildCli() =
   createDir(workDir)
   let cmd = "nim c --path:src --outdir:" & quoteShell(workDir) &
-    " -o:" & quoteShell(cliBin) & " src/sculta_print.nim"
+    " -o:" & quoteShell(cliBin) & " src/drawingbadger_print.nim"
   let (output, code) = execCmdEx(cmd, workingDir = repoRoot)
   if code != 0:
     echo output
-  doAssert code == 0, "failed to build sculta-print CLI"
+  doAssert code == 0, "failed to build drawingbadger-print CLI"
 
 proc runCli(args: seq[string], input: string): tuple[code: int,
     stdout, stderr: string] =
@@ -37,7 +37,7 @@ proc writeFixture(name: string, content: string): string =
   result = workDir / name
   writeFile(result, content)
 
-suite "sculta-print CLI/MCP":
+suite "drawingbadger-print CLI/MCP":
   once:
     buildCli()
 
@@ -47,12 +47,12 @@ suite "sculta-print CLI/MCP":
     check help.stdout.contains("check")
     check help.stdout.contains("orient")
     check help.stdout.contains("export")
-    check help.stdout.contains("sculta-print 0.4.2")
+    check help.stdout.contains("drawingbadger-print 0.1.0")
     let ver = runCli(@["--version"], "")
     check ver.code == 0
-    check ver.stdout.contains("sculta-print 0.4.2")
+    check ver.stdout.contains("drawingbadger-print 0.1.0")
     check runCli(@["bogus_cmd"], "").code == 2
-    let badFlag = runCli(@["check", "--unknown-flag", "foo.sculta"], "")
+    let badFlag = runCli(@["check", "--unknown-flag", "foo.drawingbadger"], "")
     check badFlag.code == 2
     check badFlag.stderr.contains("unknown flag")
 
@@ -75,13 +75,13 @@ suite "sculta-print CLI/MCP":
     check text.stdout.contains("Heat-Set Inserts (6):")
 
   test "check formats units heatmap exit codes":
-    let scultaPath = writeFixture("box.sculta",
+    let drawingbadgerPath = writeFixture("box.drawingbadger",
       "p = box(0.04, 0.03, 0.02, z0=0)")
-    let ok = runCli(@["check", scultaPath, "--printer", "bambu_x1c",
+    let ok = runCli(@["check", drawingbadgerPath, "--printer", "bambu_x1c",
       "--material", "PLA", "--json"], "")
     check ok.code == 0
     check parseJson(ok.stdout)["printable"].getBool
-    let scaled = runCli(@["check", scultaPath, "--unit", "m",
+    let scaled = runCli(@["check", drawingbadgerPath, "--unit", "m",
       "--scale", "2.0", "--json"], "")
     check scaled.code == 0
     let sz = parseJson(scaled.stdout)["stats"]["size_mm"]
@@ -90,7 +90,7 @@ suite "sculta-print CLI/MCP":
     check abs(dims[0] - 40.0) < 0.1 and abs(dims[1] - 60.0) < 0.1 and
       abs(dims[2] - 80.0) < 0.1
     # Text mode.
-    let textMode = runCli(@["check", scultaPath,
+    let textMode = runCli(@["check", drawingbadgerPath,
       "--printer", "bambu_x1c"], "")
     check textMode.code == 0
     check textMode.stdout.startsWith("PASS printer=bambu_x1c")
@@ -106,7 +106,7 @@ suite "sculta-print CLI/MCP":
     check stdinJson["ams_swaps"].getInt > 0
     check stdinJson["purge_grams"].getFloat > 0.0
     # DFM failure -> exit 3 and heatmap written.
-    let failPath = writeFixture("fail_t.sculta",
+    let failPath = writeFixture("fail_t.drawingbadger",
       "p = box(0.012, 0.030, 0.030, z0=0) | " &
       "add(box(0.060, 0.060, 0.008, z0=0.028))")
     let hmPath = workDir / "fail_heatmap.png"
@@ -120,13 +120,13 @@ suite "sculta-print CLI/MCP":
       hmBytes[12] == 'I'
     # Usage errors exit 2.
     for badArgs in [
-        @["check", scultaPath, "--printer", "no_such_printer"],
-        @["check", scultaPath, "--material", "no_such_mat"],
-        @["check", scultaPath, "--unit", "km"],
-        @["check", scultaPath, "--scale", "-1.0"],
-        @["check", scultaPath, "--scale", "0"],
-        @["check", scultaPath, "--scale", "abc"],
-        @["check", scultaPath, "--detail", "verbose"],
+        @["check", drawingbadgerPath, "--printer", "no_such_printer"],
+        @["check", drawingbadgerPath, "--material", "no_such_mat"],
+        @["check", drawingbadgerPath, "--unit", "km"],
+        @["check", drawingbadgerPath, "--scale", "-1.0"],
+        @["check", drawingbadgerPath, "--scale", "0"],
+        @["check", drawingbadgerPath, "--scale", "abc"],
+        @["check", drawingbadgerPath, "--detail", "verbose"],
         @["check"]]:
       check runCli(badArgs, "").code == 2
     # Runtime errors exit 1 without panics.
@@ -135,16 +135,16 @@ suite "sculta-print CLI/MCP":
     check not missing.stderr.toLowerAscii().contains("panicked")
     let emptyStl = writeFixture("empty.stl", "")
     check runCli(@["check", emptyStl], "").code == 1
-    let badHm = runCli(@["check", scultaPath, "--heatmap",
+    let badHm = runCli(@["check", drawingbadgerPath, "--heatmap",
       workDir / "nonexistent_subdir/hm.png"], "")
     check badHm.code == 1
     # Bounded flags.
-    check runCli(@["check", scultaPath, "--layer-height", "1000"],
+    check runCli(@["check", drawingbadgerPath, "--layer-height", "1000"],
       "").code == 2
-    check runCli(@["check", scultaPath, "--layer-height", "0.005",
+    check runCli(@["check", drawingbadgerPath, "--layer-height", "0.005",
       "--json"], "").code == 0
-    check runCli(@["check", scultaPath, "--nozzle", "5.01"], "").code == 2
-    check runCli(@["check", scultaPath, "--nozzle", "0.05",
+    check runCli(@["check", drawingbadgerPath, "--nozzle", "5.01"], "").code == 2
+    check runCli(@["check", drawingbadgerPath, "--nozzle", "0.05",
       "--json"], "").code == 0
 
   test "detail modes":
@@ -166,7 +166,7 @@ suite "sculta-print CLI/MCP":
     check not summaryJson.hasKey("issues")
 
   test "orient and export all formats":
-    let tPath = writeFixture("upside_down_t.sculta",
+    let tPath = writeFixture("upside_down_t.drawingbadger",
       "p = box(0.012, 0.030, 0.030, z0=0) | " &
       "add(box(0.060, 0.060, 0.008, z0=0.028))")
     for ext in ["stl", "glb", "3mf", "step"]:
@@ -181,7 +181,7 @@ suite "sculta-print CLI/MCP":
     let recheck = runCli(@["check", workDir / "oriented.stl",
       "--unit", "mm", "--json"], "")
     check recheck.code == 0
-    let multiPath = writeFixture("multi.sculta",
+    let multiPath = writeFixture("multi.drawingbadger",
       "base = box(0.060, 0.040, 0.015, at=(-0.04, 0, 0), z0=0) | " &
       "mat(\"a\", color=(0.2,0.3,0.8))\n" &
       "modbox = box(0.020, 0.020, 0.010, at=(0.04, 0, 0), z0=0) | " &
@@ -230,16 +230,16 @@ suite "sculta-print CLI/MCP":
     let upperRes = runCli(@["check", "-", "--unit", "mm", "--json"],
       upperStl)
     check upperRes.code == 3
-    # Sculta-Pipe script starting with v = still evaluates as script.
+    # Drawingbadger-Pipe script starting with v = still evaluates as script.
     let scriptRes = runCli(@["check", "-", "--json"],
       "v = box(0.02, 0.02, 0.02, z0=0)\nv")
     check scriptRes.code == 0
 
   test "MCP stdio tools and protocol boundaries":
-    let tPath = writeFixture("mcp_t.sculta",
+    let tPath = writeFixture("mcp_t.drawingbadger",
       "p = box(0.012, 0.030, 0.030, z0=0) | " &
       "add(box(0.060, 0.060, 0.008, z0=0.028))")
-    let multiPath = writeFixture("mcp_multi.sculta",
+    let multiPath = writeFixture("mcp_multi.drawingbadger",
       "base = box(0.04, 0.04, 0.01, at=(-0.03, 0, 0), z0=0) | " &
       "mat(\"a\", color=(0.2,0.4,0.9))\n" &
       "lid = box(0.04, 0.04, 0.01, at=(0.03, 0, 0), z0=0) | " &
@@ -296,7 +296,7 @@ suite "sculta-print CLI/MCP":
     check responses[0]["result"]["protocolVersion"].getStr ==
       "2024-11-05"
     check responses[0]["result"]["serverInfo"]["name"].getStr ==
-      "sculta-print-mcp"
+      "drawingbadger-print-mcp"
     check responses[1]["id"].getInt == 2
     let tools = responses[2]["result"]["tools"]
     check tools.len == 4
@@ -382,8 +382,8 @@ suite "sculta-print CLI/MCP":
     check prettyJsonRyu(node) == expected
 
   test "--mcp is this binary's own mode with Ryu extremes":
-    # Rust mechanism: `sculta-print --mcp` (main.rs:793-799) runs the
-    # print MCP stdio server; the shared sculta-mcp server serves no
+    # Rust mechanism: `drawingbadger-print --mcp` (main.rs:793-799) runs the
+    # print MCP stdio server; the shared drawingbadger-mcp server serves no
     # print_* tools. This exercises that exact entry path.
     let outStl = workDir / "huge_mcp.stl"
     let req = $(%*{
@@ -401,7 +401,7 @@ suite "sculta-print CLI/MCP":
         responses.add(parseJson(line))
     check responses.len == 2
     check responses[0]["result"]["serverInfo"]["name"].getStr ==
-      "sculta-print-mcp"
+      "drawingbadger-print-mcp"
     let text = responses[1]["result"]["content"][0]["text"].getStr
     check text.contains("\"bbox_min_mm\": [\n    -1e+20,")
     check text.contains("\"size_mm\": [\n    2e+20,")

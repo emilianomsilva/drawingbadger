@@ -2,7 +2,7 @@
 ## (.obj), binary STL (.stl). 3MF, STEP, SVG, PNG and Blender bridge are
 ## pending with their source modules.
 ##
-## Port of `sculta-core/src/export.rs`.
+## Port of `drawingbadger-core/src/export.rs`.
 
 import std/[algorithm, bitops, json, math, options, os, osproc, sets, streams, strutils, tables, times]
 import ./[boolean, errors, instancing, mesh, spatial, step_brep, units, vecmath]
@@ -355,7 +355,7 @@ proc packGlbPrimitives(mesh: PolyMesh, yup: bool, scale: float): seq[PackedGlbPr
             ]
           else:
             uv = triplanarUv(v, projN)
-          # glTF's V axis points down; Sculta's unwrap is V-up.
+          # glTF's V axis points down; Drawingbadger's unwrap is V-up.
           uvOpt = some([uv[0], 1.0'f32 - uv[1]])
         var colOpt: Option[array[4, uint16]] = none(array[4, uint16])
         if emitGroupColors:
@@ -588,8 +588,8 @@ proc writeNamedGlbBytes*(mesh: PolyMesh, yup: bool, unit: Unit, name: string): s
   var root = %*{
     "asset": {
       "version": "2.0",
-      "generator": "sculta-core 0.4",
-      "extras": {"sculta_yup": yup},
+      "generator": "drawingbadger-core 0.1.0",
+      "extras": {"drawingbadger_yup": yup},
     },
     "scene": 0,
     "scenes": [{"nodes": [0]}],
@@ -638,11 +638,11 @@ proc writeNamedGlbBytes*(mesh: PolyMesh, yup: bool, unit: Unit, name: string): s
 
 ## Serialize a mesh to GLB bytes, treating model coordinates as metres.
 proc writeGlbBytes*(mesh: PolyMesh, yup: bool): seq[byte] =
-  writeNamedGlbBytes(mesh, yup, Unit.Meter, "sculta_mesh")
+  writeNamedGlbBytes(mesh, yup, Unit.Meter, "drawingbadger_mesh")
 
 ## Serialize a mesh to GLB bytes, scaling positions from `unit` to metres.
 proc writeGlbBytesWithUnit*(mesh: PolyMesh, yup: bool, unit: Unit): seq[byte] =
-  writeNamedGlbBytes(mesh, yup, unit, "sculta_mesh")
+  writeNamedGlbBytes(mesh, yup, unit, "drawingbadger_mesh")
 
 proc writeGlb*(mesh: PolyMesh, path: string, yup: bool) =
   writeBytes(path, writeGlbBytes(mesh, yup))
@@ -655,7 +655,7 @@ proc writeGlbWithUnit*(mesh: PolyMesh, path: string, yup: bool, unit: Unit) =
 # ---------------------------------------------------------------------------
 
 proc writeObjBytes*(mesh: PolyMesh): seq[byte] =
-  var s = "# Exported by sculta-core 0.4\n"
+  var s = "# Exported by drawingbadger-core 0.1.0\n"
   for v in mesh.verts:
     s.add "v " & formatFloat(v.x, ffDecimal, 6) & " " &
       formatFloat(v.y, ffDecimal, 6) & " " & formatFloat(v.z, ffDecimal, 6) & "\n"
@@ -687,7 +687,7 @@ proc writeStlBinaryBytes*(mesh: PolyMesh): seq[byte] =
       ))
   result = newSeqOfCap[byte](84 + tris.len * 50)
   var header = newSeq[byte](80)
-  let msg = "sculta-core 0.4 binary STL"
+  let msg = "drawingbadger-core 0.1.0 binary STL"
   for i, ch in msg:
     header[i] = byte(ch)
   result.add header
@@ -732,7 +732,7 @@ proc writeSceneObjBytes*(parts: seq[(string, PolyMesh)]): seq[byte] =
     totalF += m.faces.len
   if totalV == 0 or totalF == 0:
     raise newException(ExportError, "scene had no non-empty meshes to export")
-  var s = "# Exported by sculta-core 0.4 (multi-object scene)\n"
+  var s = "# Exported by drawingbadger-core 0.1.0 (multi-object scene)\n"
   var vOffset = 0
   for (name, m) in parts:
     if m.verts.len == 0 or m.faces.len == 0:
@@ -1354,8 +1354,8 @@ proc writeSceneGlbBytesWithOptions*(
   var root = %*{
     "asset": {
       "version": "2.0",
-      "generator": "sculta-core 0.4",
-      "extras": {"sculta_yup": opts.yup},
+      "generator": "drawingbadger-core 0.1.0",
+      "extras": {"drawingbadger_yup": opts.yup},
     },
     "scene": 0,
     "scenes": [{"nodes": rootNodeIndices}],
@@ -1831,11 +1831,11 @@ proc writeSceneStepBytesWithUnit*(
   if nonEmpty.len == 0:
     raise newException(ExportError, "cannot export empty scene to STEP")
   let isAssembly = nonEmpty.len > 1
-  let repName = if isAssembly: "sculta_scene" else: "sculta_part"
+  let repName = if isAssembly: "drawingbadger_scene" else: "drawingbadger_part"
   var s = ""
   s.add "ISO-10303-21;\nHEADER;\n" &
-    "FILE_DESCRIPTION(('Sculta Pure-Rust Manifold Solid B-Rep'),'2;1');\n" &
-    "FILE_NAME('" & repName & ".step','2026-12-03T00:00:00',('sculta'),('sculta-core 0.4'),'sculta-core','sculta','');\n" &
+    "FILE_DESCRIPTION(('Drawingbadger Pure-Rust Manifold Solid B-Rep'),'2;1');\n" &
+    "FILE_NAME('" & repName & ".step','2026-12-03T00:00:00',('drawingbadger'),('drawingbadger-core 0.1.0'),'drawingbadger-core','drawingbadger','');\n" &
     "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\n" &
     "ENDSEC;\nDATA;\n#1=APPLICATION_CONTEXT('automotive design');\n" &
     "#2=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#1);\n" &
@@ -1956,7 +1956,7 @@ proc writeSceneStepBytesWithUnit*(
 proc writeStepBytesWithUnit*(m: PolyMesh, unit: Unit): seq[byte] {.gcsafe.} =
   if m.faces.len == 0 or m.verts.len == 0:
     raise newException(ExportError, "cannot export empty mesh to STEP")
-  writeSceneStepBytesWithUnit(@[("sculta_solid", m)], unit)
+  writeSceneStepBytesWithUnit(@[("drawingbadger_solid", m)], unit)
 
 ## Export a PolyMesh to ISO 10303-21 STEP (AP214) analytic B-Rep solid.
 proc writeStepBytes*(m: PolyMesh): seq[byte] =
@@ -1993,7 +1993,7 @@ proc writeBlendFromGlbBytes*(glbBytes: seq[byte], outPath: string) =
   if parent.len > 0:
     createDir(parent)
 
-  let tmpGlb = getTempDir() / ("sculta_blend_bridge_" & $getCurrentProcessId() & "_0.glb")
+  let tmpGlb = getTempDir() / ("drawingbadger_blend_bridge_" & $getCurrentProcessId() & "_0.glb")
   try:
     writeBytes(tmpGlb, glbBytes)
   except IOError as e:

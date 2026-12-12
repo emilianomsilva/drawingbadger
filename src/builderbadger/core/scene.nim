@@ -1,7 +1,7 @@
 ## Transactional multi-part modeling scene with O(1) copy-on-write snapshots,
 ## automatic topological invariant checks, and a compact observation channel.
 ##
-## Port of `sculta-core/src/scene.rs`. Rust `Result<_, SceneError>` maps to the
+## Port of `drawingbadger-core/src/scene.rs`. Rust `Result<_, SceneError>` maps to the
 ## `SceneError` exception from `errors.nim`; error messages match the Rust
 ## `thiserror` variants exactly.
 
@@ -296,14 +296,14 @@ proc resolveImportPath(self: Scene, pathOrKey: string): string =
     # path must exist), not the dangling-tolerant `canonical_path` that
     # `check_inside_roots` uses for not-yet-created outputs.
     canonFile = canonicalizePath(pathOrKey)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     fail("cannot resolve import path '" & pathOrKey & "': " & e.msg)
   if self.fsImportRoot.isSome:
     let root = self.fsImportRoot.get
     var canonRoot: string
     try:
       canonRoot = canonicalizePath(root)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       fail("invalid filesystem import root '" & root & "': " & e.msg)
     if canonFile == canonRoot or canonFile.startsWith(canonRoot & "/") or canonRoot == "/":
       return canonFile
@@ -315,7 +315,7 @@ proc resolveImportPath(self: Scene, pathOrKey: string): string =
       let canonRoot = canonicalizePath(root)
       if canonFile == canonRoot or canonFile.startsWith(canonRoot & "/") or canonRoot == "/":
         return canonFile
-    except ScultaError:
+    except DrawingbadgerError:
       discard
   var list: seq[string] = @[]
   if self.fsImportRoot.isSome:
@@ -466,7 +466,7 @@ proc renderPreview*(self: Scene, path: string, partOpt: Option[string], size: in
   let m = self.mergedMesh(partOpt)
   try:
     renderQuadPng(m, path, size)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
 
 proc renderPreviewView*(
@@ -474,7 +474,7 @@ proc renderPreviewView*(
   let m = self.mergedMesh(partOpt)
   try:
     renderViewPng(m, path, size, view)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
 
 ## Render a 2x2 studio quad preview of ALL named parts combined.
@@ -482,7 +482,7 @@ proc renderPreviewScene*(self: Scene, path: string, size: int) =
   let m = self.mergedSceneMesh()
   try:
     renderQuadPng(m, path, size)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
 
 ## Render a named view of ALL named parts combined.
@@ -490,7 +490,7 @@ proc renderPreviewSceneView*(self: Scene, path: string, size: int, view: string)
   let m = self.mergedSceneMesh()
   try:
     renderViewPng(m, path, size, view)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
 
 ## Render a named view of a single part (or last modified part) to PNG bytes.
@@ -499,7 +499,7 @@ proc renderPreviewViewBytes*(
   let m = self.mergedMesh(partOpt)
   try:
     result = renderViewPngBytes(m, size, view)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
 
 ## Render a 2x2 studio quad preview of ALL named parts to PNG bytes.
@@ -507,7 +507,7 @@ proc renderPreviewSceneBytes*(self: Scene, size: int): seq[byte] =
   let m = self.mergedSceneMesh()
   try:
     result = renderQuadPngBytes(m, size)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
 
 ## Render a named view of ALL named parts to PNG bytes.
@@ -515,35 +515,35 @@ proc renderPreviewSceneViewBytes*(self: Scene, size: int, view: string): seq[byt
   let m = self.mergedSceneMesh()
   try:
     result = renderViewPngBytes(m, size, view)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
 
 proc exportBlueprintSvg*(self: Scene, path: string, partOpt: Option[string]) =
   let m = self.mergedMesh(partOpt)
-  var title = "sculta_part"
+  var title = "drawingbadger_part"
   if partOpt.isSome:
     title = partOpt.get
   elif self.lastPartName.isSome:
     title = self.lastPartName.get
   try:
     writeBlueprintSvgWithUnit(m, title, path, self.unit)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
 
 ## Export a 1200x900 engineering SVG blueprint of ALL named parts combined.
 proc exportBlueprintSvgScene*(self: Scene, path: string) =
   let m = self.mergedSceneMesh()
   try:
-    writeBlueprintSvgWithUnit(m, "sculta_scene", path, self.unit)
-  except ScultaError as e:
+    writeBlueprintSvgWithUnit(m, "drawingbadger_scene", path, self.unit)
+  except DrawingbadgerError as e:
     failOp(e.msg)
 
 ## Render a 1200x900 engineering SVG blueprint of ALL named parts as a string.
 proc exportBlueprintSvgSceneString*(self: Scene): string =
   let m = self.mergedSceneMesh()
   try:
-    result = renderBlueprintSvgStringWithUnit(m, "sculta_scene", self.unit)
-  except ScultaError as e:
+    result = renderBlueprintSvgStringWithUnit(m, "drawingbadger_scene", self.unit)
+  except DrawingbadgerError as e:
     failOp(e.msg)
 
 func glbOptions*(self: Scene, yup: bool): GlbOptions
@@ -562,7 +562,7 @@ func nodeExtras(self: Scene, mesh: PolyMesh, inv: MeshInvariants): JsonNode =
     if mesh.pivot.isSome: mesh.pivot.get
     else: self.exportSettings.pivot
   %*{
-    "sculta": {
+    "drawingbadger": {
       "watertight": inv.watertight,
       "non_manifold_edges": inv.nonManifoldEdges,
       "components": inv.components,
@@ -581,12 +581,12 @@ proc exportPartGlbBytes*(self: Scene, part: Option[string]): seq[byte] =
     let m = self.getPart(name.get)
     try:
       return writeGlbBytesOptsNamed(m[], self.glbOptions(true), name.get)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       failOp(e.msg)
   let m = self.mergedSceneMesh()
   try:
     result = self.exportMeshBytes(m, "glb")
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
 
 proc exportSceneGlbBytesWithOptions*(self: Scene, optsIn: GlbSceneOptions): seq[byte]
@@ -982,14 +982,14 @@ proc exportSceneGlbBytesWithOptions*(self: Scene, optsIn: GlbSceneOptions): seq[
   var glb: seq[byte]
   try:
     glb = writeSceneGlbBytesWithOptions(nodes, self.unit, opts)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
   var extras: seq[(string, JsonNode)] = @[]
   for name in names:
     extras.add((name, self.nodeExtras(self.parts[name].mesh[], self.parts[name].inv)))
   try:
     result = addGlbProvenance(glb, self.unit, extras)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
 
 ## Named parts followed by lightweight instances, including world placement.
@@ -1055,25 +1055,25 @@ proc exportSceneBytes*(self: Scene, ext: string): seq[byte] =
     let meshes = self.collectSceneMeshes()
     try:
       result = writeSceneObjBytes(meshes)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       failOp(e.msg)
   of "3mf":
     let meshes = self.collectSceneMeshes()
     try:
       result = writeScene3mfBytesWithUnit(meshes, self.unit)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       failOp(e.msg)
   of "stl":
     let m = self.mergedSceneMesh()
     try:
       result = writeStlBinaryBytes(m)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       failOp(e.msg)
   of "step", "stp":
     let meshes = self.collectSceneMeshes()
     try:
       result = writeSceneStepBytesWithUnit(meshes, self.unit)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       failOp(e.msg)
   of "png":
     result = self.renderPreviewSceneBytes(512)
@@ -1102,7 +1102,7 @@ proc exportScenePath*(self: Scene, path: string): int =
       writeBlendFromGlbBytes(bytes, path)
     except SceneError:
       raise
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       failOp(e.msg)
     try:
       int(getFileSize(path))
@@ -1244,7 +1244,7 @@ proc addRevolve*(
   var m: PolyMesh
   try:
     m = makeRevolve(profile, segs, op)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
   m.translate(at)
   self.setPart(name, m)
@@ -1256,7 +1256,7 @@ proc addArcTube*(
   var m: PolyMesh
   try:
     m = makeArcTube(center, rx, rz, startDeg, endDeg, tubeR, arcSegs, ringSegs, op)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
   self.setPart(name, m)
 
@@ -1267,7 +1267,7 @@ proc addTube*(
   var m: PolyMesh
   try:
     m = makeTube(pts, r, ringSegs, closed, op)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
   self.setPart(name, m)
 
@@ -1277,7 +1277,7 @@ proc addExtrude2d*(
   var m: PolyMesh
   try:
     m = makeExtrude2d(pts, z0, z1, op)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
   self.setPart(name, m)
 
@@ -1298,7 +1298,7 @@ proc booleanParts*(
   var certs: (bool, bool)
   try:
     (res, certs) = booleanOpCertified(a[], aCerts, b[], opKind, some(other), op)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
   let inv = self.setPartCertified(target, res, some(certs))
   if not keepOther and target != other:
@@ -1313,7 +1313,7 @@ proc extrude*(
   var res: PolyMesh
   try:
     res = extrudeFaces(m[], sel, dist, dir, op)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
   self.setPart(target, res)
 
@@ -1324,7 +1324,7 @@ proc inset*(
   var res: PolyMesh
   try:
     res = insetFaces(m[], sel, amount, depth, op)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
   self.setPart(target, res)
 
@@ -1337,7 +1337,7 @@ proc bevel*(
   var warn = none(string)
   try:
     (res, warn) = bevelEdgesWithWarning(m[], sel, width, segments, op)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
   if warn.isSome:
     self.pushWarning(warn.get)
@@ -1357,7 +1357,7 @@ proc shell*(self: var Scene, target: string, thickness: float, openTop: bool): M
   var res: PolyMesh
   try:
     res = shellSolid(m[], thickness, openTop, op)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
   self.setPart(target, res)
 
@@ -1397,7 +1397,7 @@ proc mirror*(
   var res: PolyMesh
   try:
     res = mirrorMesh(m[], axis, unionWithOrig, op)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
   self.setPart(target, res)
 
@@ -1409,7 +1409,7 @@ proc arrayLinear*(
   var res: PolyMesh
   try:
     res = arrayLinearBounded(m[], count, step, unionAll, self.maxFacesPerPart, op)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
   self.setPart(target, res)
 
@@ -1420,7 +1420,7 @@ proc arrayRadial*(
   var res: PolyMesh
   try:
     res = arrayRadialExBounded(m[], count, 0.0, 'z', unionAll, self.maxFacesPerPart, op)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
   self.setPart(target, res)
 
@@ -1439,13 +1439,13 @@ proc exportPart*(self: Scene, path: string, partOpt: Option[string]): MeshInvari
     let entry = self.parts[p.get]
     try:
       exportMeshWithOptionsNamed(entry.mesh[], path, self.glbOptions(true), p.get)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       failOp(e.msg)
     return entry.inv
   let m = self.mergedSceneMesh()
   try:
     exportMeshWithOptions(m, path, self.glbOptions(true))
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failOp(e.msg)
   compute(m)
 

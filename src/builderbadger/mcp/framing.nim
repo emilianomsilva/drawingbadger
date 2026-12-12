@@ -1,7 +1,7 @@
 ## Newline-delimited JSON-RPC framing and small wire encodings.
 ##
 ## Port of `read_frame` / `frame_from_bytes` / `base64_encode` from
-## `sculta-mcp/src/main.rs`. Frames are capped (16 MiB in the reference
+## `drawingbadger-mcp/src/main.rs`. Frames are capped (16 MiB in the reference
 ## server); an oversized frame is drained to its newline so the next request
 ## starts clean and the session survives.
 

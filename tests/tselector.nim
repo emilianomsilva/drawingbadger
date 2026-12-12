@@ -75,7 +75,7 @@ suite "EdgeSelector":
     check between.select(m).len == 1
 
   test "unknown selector raises":
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard parseEdgeSelector("nope")
 
 suite "Material assignment":

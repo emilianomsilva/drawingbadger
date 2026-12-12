@@ -1,6 +1,6 @@
 ## Deterministic session state-machine fuzz, adapted from the reference
 ## `fuzz_250_mcp_session_state_machine_invariants` test in
-## `sculta-mcp/src/main.rs`: after every tool call the scene must keep its
+## `drawingbadger-mcp/src/main.rs`: after every tool call the scene must keep its
 ## revision/staleness/parts invariants, strict evals must either commit
 ## exactly one revision or leave no trace, and surviving parts stay
 ## watertight & manifold.

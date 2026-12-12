@@ -44,7 +44,7 @@ suite "uv":
     var raised = false
     try:
       discard unwrapLscm(m, 45.0, 0.0'f32)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 

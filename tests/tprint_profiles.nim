@@ -1,6 +1,6 @@
 ## Printer/material/heat-insert profile tables and alias normalization.
 ##
-## Ported from `sculta-print/src/profiles.rs` tests.
+## Ported from `drawingbadger-print/src/profiles.rs` tests.
 
 import std/[options, unittest]
 

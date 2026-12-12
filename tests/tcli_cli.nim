@@ -1,4 +1,4 @@
-## End-to-end CLI driver: compiles `src/sculta.nim`, then checks a matrix of
+## End-to-end CLI driver: compiles `src/drawingbadger.nim`, then checks a matrix of
 ## invocations against goldens captured from the reference CLI.
 ##
 ## Run with: nim c -r --path:src tests/tcli_cli.nim
@@ -13,7 +13,7 @@ import builderbadger/lang/specs
 const repoRoot = currentSourcePath().parentDir.parentDir
 
 let workDir = getTempDir() / ("tcli_cli_" & $getCurrentProcessId())
-let cliBin = workDir / "sculta"
+let cliBin = workDir / "drawingbadger"
 
 proc normalize(s: string): string =
   ## Replace bracketed timings (`[0.25ms]`) and `"elapsed_ms":N` with tokens.
@@ -42,7 +42,7 @@ proc normalize(s: string): string =
 proc buildCli() =
   createDir(workDir)
   let cmd = "nim c --path:src --outdir:" & quoteShell(workDir) &
-    " -o:" & quoteShell(cliBin) & " src/sculta.nim"
+    " -o:" & quoteShell(cliBin) & " src/drawingbadger.nim"
   let (output, code) = execCmdEx(cmd, workingDir = repoRoot)
   if code != 0:
     echo output
@@ -78,7 +78,7 @@ suite "CLI driver":
     block:
       let r = runCli(@["--version"], "")
       check r.code == 0
-      check r.stdout == "sculta 0.4.6\n"
+      check r.stdout == "drawingbadger 0.1.0\n"
     block:
       let r = runCli(@["spec"], "")
       check r.code == 0
@@ -96,11 +96,11 @@ suite "CLI driver":
     block:
       let r = runCli(@["eval", "--bogus"], "")
       check r.code == 2
-      check r.stderr == "ERR: unknown flag '--bogus'. Run `sculta --help`.\n"
+      check r.stderr == "ERR: unknown flag '--bogus'. Run `drawingbadger --help`.\n"
     block:
       let r = runCli(@["bogus"], "")
       check r.code == 2
-      check r.stderr == "ERR: unknown subcommand 'bogus'. Run `sculta --help`.\n"
+      check r.stderr == "ERR: unknown subcommand 'bogus'. Run `drawingbadger --help`.\n"
     block:
       let r = runCli(@["render", "--out", "r.jpg"], "")
       check r.code == 2
@@ -160,12 +160,12 @@ suite "CLI driver":
 
   test "missing script file":
     block:
-      let r = runCli(@["eval", workDir / "missing.sculta"], "")
+      let r = runCli(@["eval", workDir / "missing.drawingbadger"], "")
       check r.code == 1
       check r.stdout == ""
       check r.stderr.startsWith("ERR: cannot read ")
     block:
-      let r = runCli(@["eval", "--json", workDir / "missing.sculta"], "")
+      let r = runCli(@["eval", "--json", workDir / "missing.drawingbadger"], "")
       check r.code == 1
       check r.stderr == ""
       check r.stdout.contains("cannot read")
@@ -284,7 +284,7 @@ suite "CLI driver":
 
   test "non-UTF-8 inputs match Rust handling":
     block:
-      let badPath = workDir / "bad-utf8.sculta"
+      let badPath = workDir / "bad-utf8.drawingbadger"
       writeFile(badPath, "a = box(1,1,1)\n\xFF\xFE\n")
       let r = runCli(@["eval", badPath], "")
       check r.code == 1

@@ -1,11 +1,11 @@
-## Zero-dependency WebAssembly C-ABI bridge state & session logic for `sculta`
+## Zero-dependency WebAssembly C-ABI bridge state & session logic for `drawingbadger`
 ## (runs in Node.js, Deno, Bun, and browsers).
 ##
-## Port of `sculta-wasm/src/lib.rs`. The Rust crate is a thin C-ABI shell over
+## Port of `drawingbadger-wasm/src/lib.rs`. The Rust crate is a thin C-ABI shell over
 ## one global `WasmState` (thread-local): every exported function either
-## returns a session id directly (`sculta_session_new`) or recomputes a
+## returns a session id directly (`drawingbadger_session_new`) or recomputes a
 ## result buffer and returns its length; the host then reads the buffer via
-## `sculta_result_ptr`/`sculta_result_len` and checks `sculta_result_is_err`.
+## `drawingbadger_result_ptr`/`drawingbadger_result_len` and checks `drawingbadger_result_is_err`.
 ## This module ports that control flow 1:1 at the Nim string/bytes level
 ## (callers pass `string`/`seq[byte]` instead of `(ptr, len)` pairs). The
 ## pointer/length C-ABI surface with the exact Rust symbol names lives in
@@ -15,7 +15,7 @@
 ## split scene types (see `mcp/session.nim` for the same bridge):
 ##
 ## - Evaluation runs on `lang/scene.nim`'s `LangScene` (the Rust crate's
-##   single `sculta_core::Scene` is split into lang + core scenes in Nim).
+##   single `drawingbadger_core::Scene` is split into lang + core scenes in Nim).
 ##   Exports, lint, invariants and features mirror the language scene into
 ##   a throwaway kernel `core/scene.nim` `Scene` on demand, exactly like
 ##   the MCP session's `toCoreScene`.
@@ -24,8 +24,8 @@
 ##
 ## Memory/ownership (mirrors the Rust contract): `wasmState.resultBuf` is
 ## owned by this module and replaced by the next call; hosts must copy the
-## bytes out (via `sculta_result_ptr`/`sculta_result_len`) before calling
-## any other `sculta_*` function. Session ids are never reused until the
+## bytes out (via `drawingbadger_result_ptr`/`drawingbadger_result_len`) before calling
+## any other `drawingbadger_*` function. Session ids are never reused until the
 ## `u32` counter wraps (then `insert` overwrites, as in Rust).
 
 import std/[algorithm, json, options, strutils, tables, times]
@@ -96,15 +96,15 @@ proc setErr*(msg: string): uint32 =
   uint32(wasmState.resultBuf.len)
 
 ## Length in bytes of the current result (truncated to `u32`, as in Rust).
-proc scultaResultLen*(): uint32 =
+proc drawingbadgerResultLen*(): uint32 =
   uint32(wasmState.resultBuf.len)
 
 ## `1` when the current result is an error message, else `0`.
-proc scultaResultIsErr*(): uint32 =
+proc drawingbadgerResultIsErr*(): uint32 =
   wasmState.resultIsErr
 
 ## Copy of the current result buffer (host convenience; the C-ABI reads the
-## same bytes via `sculta_result_ptr`/`sculta_result_len`).
+## same bytes via `drawingbadger_result_ptr`/`drawingbadger_result_len`).
 proc resultBytes*(): seq[byte] =
   wasmState.resultBuf
 
@@ -291,12 +291,12 @@ proc pngSize(size: uint32): int =
   if size == 0'u32: 512 else: int(size)
 
 # ---------------------------------------------------------------------------
-# Spec (Rust `sculta_spec` / `sculta_spec_topic`)
+# Spec (Rust `drawingbadger_spec` / `drawingbadger_spec_topic`)
 # ---------------------------------------------------------------------------
 
 ## Return the language spec (dialect: 0=pipe, 1=compact) or the GBNF
 ## grammar (`gbnf != 0` wins over the dialect, as in Rust).
-proc scultaSpec*(dialect: uint32, gbnf: uint32): uint32 =
+proc drawingbadgerSpec*(dialect: uint32, gbnf: uint32): uint32 =
   let text =
     if gbnf != 0'u32:
       SPEC_PIPE_GBNF
@@ -308,20 +308,20 @@ proc scultaSpec*(dialect: uint32, gbnf: uint32): uint32 =
 
 ## Return the progressive on-demand domain spec for `topic`
 ## (`deform|curves|uv|remesh|scene`, plus the port's `normals` alias).
-proc scultaSpecTopic*(topic: string): uint32 =
+proc drawingbadgerSpecTopic*(topic: string): uint32 =
   try:
     setOkStr(specTopic(topic))
   except CatchableError as e:
     setErr(e.msg)
 
 # ---------------------------------------------------------------------------
-# Sessions (Rust `sculta_session_new/set_unit/free/insert_asset`)
+# Sessions (Rust `drawingbadger_session_new/set_unit/free/insert_asset`)
 # ---------------------------------------------------------------------------
 
 ## Create a sandboxed session (filesystem import disabled) and return its
 ## id. Ids increase with `u32` wrapping, clamped away from `0`, and the
 ## result buffer is left untouched (as in Rust).
-proc scultaSessionNew*(): uint32 =
+proc drawingbadgerSessionNew*(): uint32 =
   let id = wasmState.nextId
   let next = uint32((uint64(id) + 1) and 0xFFFF_FFFF'u64)
   wasmState.nextId = max(next, 1'u32)
@@ -334,7 +334,7 @@ proc scultaSessionNew*(): uint32 =
 ## Set the model unit for a session (`m`, `cm`, `mm`, `um`, `in`, `ft`);
 ## the result is the unit symbol. The unit is parsed before the session
 ## lookup, matching the Rust error order.
-proc scultaSessionSetUnit*(id: uint32, unitStr: string): uint32 =
+proc drawingbadgerSessionSetUnit*(id: uint32, unitStr: string): uint32 =
   var unit: Unit
   try:
     unit = parseUnit(unitStr)
@@ -352,12 +352,12 @@ proc scultaSessionSetUnit*(id: uint32, unitStr: string): uint32 =
 
 ## Drop a session; unknown ids are silently ignored and the result buffer
 ## is left untouched (as in Rust).
-proc scultaSessionFree*(id: uint32) =
+proc drawingbadgerSessionFree*(id: uint32) =
   wasmState.sessions.del(id)
 
 ## Attach an in-memory binary asset (`.glb`, `.obj`, `.stl`) so
 ## `load("name")` works inside the sandbox.
-proc scultaSessionInsertAsset*(id: uint32, name: string, data: seq[byte]): uint32 =
+proc drawingbadgerSessionInsertAsset*(id: uint32, name: string, data: seq[byte]): uint32 =
   let w = getSession(id)
   if w.isNone:
     return invalidSession(id)
@@ -365,7 +365,7 @@ proc scultaSessionInsertAsset*(id: uint32, name: string, data: seq[byte]): uint3
   setOkStr("OK")
 
 # ---------------------------------------------------------------------------
-# Evaluation (Rust `sculta_session_eval` / `sculta_session_eval_with_unit`)
+# Evaluation (Rust `drawingbadger_session_eval` / `drawingbadger_session_eval_with_unit`)
 # ---------------------------------------------------------------------------
 
 proc dialectOf(dialect: uint32): Dialect =
@@ -374,7 +374,7 @@ proc dialectOf(dialect: uint32): Dialect =
 ## Evaluate with an optional transactional unit override. `none(string)`
 ## is the null pointer in the C ABI (no override); `some("")` parses the
 ## empty unit and fails, exactly like a non-null zero-length slice.
-proc scultaSessionEvalWithUnit*(
+proc drawingbadgerSessionEvalWithUnit*(
     id: uint32, code: string, dialect: uint32, strict: uint32,
     unit: Option[string]): uint32 =
   var unitOpt: Option[Unit]
@@ -404,18 +404,18 @@ proc scultaSessionEvalWithUnit*(
 
 ## Evaluate a script in a session (dialect: 0 = pipe, 1 = compact);
 ## the result is the JSON observation on success, the error text otherwise.
-proc scultaSessionEval*(
+proc drawingbadgerSessionEval*(
     id: uint32, code: string, dialect: uint32, strict: uint32): uint32 =
-  scultaSessionEvalWithUnit(id, code, dialect, strict, none(string))
+  drawingbadgerSessionEvalWithUnit(id, code, dialect, strict, none(string))
 
 # ---------------------------------------------------------------------------
-# Inspection (Rust `sculta_session_inspect/inspect_part/sync_status/lint`)
+# Inspection (Rust `drawingbadger_session_inspect/inspect_part/sync_status/lint`)
 # ---------------------------------------------------------------------------
 
 ## Inspect current scene state without mutating it; the result is the JSON
 ## observation (elapsed `0.0`, no previous-state diff), with the sync line
 ## appended to the text when the observation does not already carry one.
-proc scultaSessionInspect*(id: uint32): uint32 =
+proc drawingbadgerSessionInspect*(id: uint32): uint32 =
   let w = getSession(id)
   if w.isNone:
     return invalidSession(id)
@@ -434,7 +434,7 @@ proc scultaSessionInspect*(id: uint32): uint32 =
 
 ## Inspect a single named part's invariants, tags, and sync status without
 ## dumping the full scene (plain text, not JSON).
-proc scultaSessionInspectPart*(id: uint32, part: string): uint32 =
+proc drawingbadgerSessionInspectPart*(id: uint32, part: string): uint32 =
   let w = getSession(id)
   if w.isNone:
     return invalidSession(id)
@@ -453,7 +453,7 @@ proc scultaSessionInspectPart*(id: uint32, part: string): uint32 =
 
 ## Return JSON sync status (`rev`, `stale_render`, `stale_export`, `parts`,
 ## `last_part`, `text`, `consumed_helpers`) for a session.
-proc scultaSessionSyncStatus*(id: uint32): uint32 =
+proc drawingbadgerSessionSyncStatus*(id: uint32): uint32 =
   let w = getSession(id)
   if w.isNone:
     return invalidSession(id)
@@ -474,7 +474,7 @@ proc scultaSessionSyncStatus*(id: uint32): uint32 =
 
 ## Run the deterministic Layer A craftsmanship lint + pairwise contact
 ## graph; the result is a JSON report with `text` and `critique` fields.
-proc scultaSessionLint*(id: uint32, includeRawBox: uint32): uint32 =
+proc drawingbadgerSessionLint*(id: uint32, includeRawBox: uint32): uint32 =
   let w = getSession(id)
   if w.isNone:
     return invalidSession(id)
@@ -514,13 +514,13 @@ proc scultaSessionLint*(id: uint32, includeRawBox: uint32): uint32 =
   setOkStr(toJsonString(payload))
 
 # ---------------------------------------------------------------------------
-# Transactions (Rust `sculta_session_tx`)
+# Transactions (Rust `drawingbadger_session_tx`)
 # ---------------------------------------------------------------------------
 
 ## Transactional control: action = `checkpoint|rollback|undo|reset`.
 ## The tag is trimmed; an empty tag selects the default checkpoint name
 ## for `checkpoint` and the latest checkpoint for `rollback`.
-proc scultaSessionTx*(id: uint32, action: string, tag: string): uint32 =
+proc drawingbadgerSessionTx*(id: uint32, action: string, tag: string): uint32 =
   let w = getSession(id)
   if w.isNone:
     return invalidSession(id)
@@ -543,7 +543,7 @@ proc scultaSessionTx*(id: uint32, action: string, tag: string): uint32 =
         let latest = sess.scene.latestCheckpointTag()
         if latest.isNone:
           raise newException(
-            ScultaError,
+            DrawingbadgerError,
             "no checkpoints saved (save one with tx checkpoint, or use undo)")
         sess.scene.rollback(latest.get)
         rolledTag = latest.get
@@ -564,14 +564,14 @@ proc scultaSessionTx*(id: uint32, action: string, tag: string): uint32 =
     setErr(e.msg)
 
 # ---------------------------------------------------------------------------
-# Export & render (Rust `sculta_session_export*`)
+# Export & render (Rust `drawingbadger_session_export*`)
 # ---------------------------------------------------------------------------
 
 ## Export mesh bytes for format (`glb`, `obj`, `stl`, `3mf`, `step`, `stp`,
 ## `svg`, `png`). An empty `part` exports the default merged/latest part.
 ## The extension keeps the Rust normalization: leading `.` characters are
 ## stripped and the rest lowercased (no whitespace trim).
-proc scultaSessionExport*(
+proc drawingbadgerSessionExport*(
     id: uint32, ext: string, part: string, size: uint32): uint32 =
   let extNorm =
     ext.strip(leading = true, trailing = false, chars = {'.'}).toLowerAscii()
@@ -592,7 +592,7 @@ proc scultaSessionExport*(
     if isPng:
       bytes = renderQuadPngBytes(mesh, pngSize(size))
     elif extNorm == "svg":
-      let title = partOpt.get("SCULTA PART")
+      let title = partOpt.get("DRAWINGBADGER PART")
       bytes = strToBytes(sanitizeSvg(
         renderBlueprintSvgStringWithUnit(mesh, title, sess.scene.unit)))
     else:
@@ -607,7 +607,7 @@ proc scultaSessionExport*(
 
 ## Export all named scene parts as a multi-node binary glTF 2.0 (`.glb`)
 ## scene graph.
-proc scultaSessionExportScene*(id: uint32): uint32 =
+proc drawingbadgerSessionExportScene*(id: uint32): uint32 =
   let w = getSession(id)
   if w.isNone:
     return invalidSession(id)
@@ -622,7 +622,7 @@ proc scultaSessionExportScene*(id: uint32): uint32 =
 ## Export all named scene parts in the requested format (`glb`, `obj`,
 ## `stl`, `3mf`, `step`, `stp`, `png`, `svg`). Unlike the single-part
 ## export, the extension is whitespace-trimmed first (as in Rust).
-proc scultaSessionExportSceneFormat*(id: uint32, ext: string): uint32 =
+proc drawingbadgerSessionExportSceneFormat*(id: uint32, ext: string): uint32 =
   let extNorm =
     ext.strip().strip(leading = true, trailing = false, chars = {'.'}).toLowerAscii()
   let w = getSession(id)
@@ -644,7 +644,7 @@ proc scultaSessionExportSceneFormat*(id: uint32, ext: string): uint32 =
 ## Render a named view (`quad|front|back|right|left|top|iso`) of a part
 ## directly to PNG bytes. Does not mark the scene rendered (Rust quirk,
 ## preserved).
-proc scultaSessionExportPngView*(
+proc drawingbadgerSessionExportPngView*(
     id: uint32, part: string, view: string, size: uint32): uint32 =
   let partOpt = partOptOf(part)
   let v = normalizedView(view)
@@ -659,7 +659,7 @@ proc scultaSessionExportPngView*(
     setErr(e.msg)
 
 ## Render a 2x2 studio quad preview PNG of all named scene parts combined.
-proc scultaSessionExportScenePng*(id: uint32, size: uint32): uint32 =
+proc drawingbadgerSessionExportScenePng*(id: uint32, size: uint32): uint32 =
   let w = getSession(id)
   if w.isNone:
     return invalidSession(id)
@@ -673,7 +673,7 @@ proc scultaSessionExportScenePng*(id: uint32, size: uint32): uint32 =
 
 ## Render a named view PNG for either a single part or the full scene
 ## (`isScene != 0`), marking the scene rendered either way.
-proc scultaSessionExportViewPng*(
+proc drawingbadgerSessionExportViewPng*(
     id: uint32, part: string, size: uint32, view: string,
     isScene: uint32): uint32 =
   let partOpt = partOptOf(part)
@@ -697,7 +697,7 @@ proc scultaSessionExportViewPng*(
 ## Render a named view (`quad|front|back|right|left|top|iso`) PNG of all
 ## named scene parts combined. Does not mark the scene rendered (Rust
 ## quirk, preserved).
-proc scultaSessionExportScenePngView*(
+proc drawingbadgerSessionExportScenePngView*(
     id: uint32, view: string, size: uint32): uint32 =
   let v = normalizedView(view)
   let w = getSession(id)
@@ -709,7 +709,7 @@ proc scultaSessionExportScenePngView*(
     setErr(e.msg)
 
 ## Record that the current scene revision has been visually rendered.
-proc scultaSessionMarkRendered*(id: uint32): uint32 =
+proc drawingbadgerSessionMarkRendered*(id: uint32): uint32 =
   let w = getSession(id)
   if w.isNone:
     return invalidSession(id)
@@ -718,7 +718,7 @@ proc scultaSessionMarkRendered*(id: uint32): uint32 =
 
 ## Render the 1200x900 dimensioned engineering SVG blueprint of all named
 ## scene parts combined.
-proc scultaSessionExportSceneSvg*(id: uint32): uint32 =
+proc drawingbadgerSessionExportSceneSvg*(id: uint32): uint32 =
   let w = getSession(id)
   if w.isNone:
     return invalidSession(id)
@@ -731,12 +731,12 @@ proc scultaSessionExportSceneSvg*(id: uint32): uint32 =
     setErr(e.msg)
 
 # ---------------------------------------------------------------------------
-# Invariants & features (Rust `sculta_session_invariants/features`)
+# Invariants & features (Rust `drawingbadger_session_invariants/features`)
 # ---------------------------------------------------------------------------
 
 ## Return JSON invariants for the current (or named) part, recomputed from
 ## the merged mesh (not the cached per-part invariants).
-proc scultaSessionInvariants*(id: uint32, part: string): uint32 =
+proc drawingbadgerSessionInvariants*(id: uint32, part: string): uint32 =
   let partOpt = partOptOf(part)
   let w = getSession(id)
   if w.isNone:
@@ -757,7 +757,7 @@ proc scultaSessionInvariants*(id: uint32, part: string): uint32 =
 ## Compile (lazily cached) geometric features for the current or named
 ## part; the result is a JSON payload with `part`, `unit`, `text` and the
 ## serialized `features` fact sheet.
-proc scultaSessionFeatures*(id: uint32, part: string): uint32 =
+proc drawingbadgerSessionFeatures*(id: uint32, part: string): uint32 =
   let partOpt = partOptOf(part)
   let w = getSession(id)
   if w.isNone:

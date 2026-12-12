@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build build/sculta.wasm (sculta-wasm, reactor model) from
+# Build build/drawingbadger.wasm (drawingbadger-wasm, reactor model) from
 # src/builderbadger/wasm/wasm_bindings.nim.
 #
 # Requirements (Debian/Ubuntu names):
@@ -25,14 +25,14 @@
 # long-lived session batch and discard it when done.
 #
 # Host contract: instantiate with wasi_snapshot_preview1 imports, call
-# _initialize() then NimMain() once, then the sculta_* exports.
+# _initialize() then NimMain() once, then the drawingbadger_* exports.
 # See tools/wasm_host_test.js for a working Node host.
 set -eu
 cd "$(dirname "$0")/.."
 
 CLANG="${CLANG:-clang}"
 SYSROOT="${WASI_SYSROOT:-/usr}"
-OUT="${OUT:-build/sculta.wasm}"
+OUT="${OUT:-build/drawingbadger.wasm}"
 NIMCACHE="build/wasm-nimcache"
 
 command -v "$CLANG" >/dev/null || { echo "error: clang not found (set CLANG=...)"; exit 1; }

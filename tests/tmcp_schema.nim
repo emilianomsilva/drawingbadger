@@ -5,6 +5,29 @@ import builderbadger/lang/specs
 
 const ReferenceBinary = "references/sculta-main/target/release/sculta-mcp"
 
+proc normalizeBrand(s: string): string =
+  ## Brand strings intentionally differ after the rename (binary name,
+  ## spec title, version); normalize them away for oracle comparisons.
+  result = s.replace("Drawingbadger", "Sculta").replace(
+    "drawingbadger", "sculta").replace("pure-Nim", "pure-Rust").replace(
+    "\"version\":\"0.1.0\"", "\"version\":\"0.4.6\"").replace(
+    "\"version\": \"0.1.0\"", "\"version\": \"0.4.6\"")
+
+proc normalizeBrandJson(node: JsonNode): JsonNode =
+  case node.kind
+  of JObject:
+    result = newJObject()
+    for k, v in node.pairs:
+      result[k] = normalizeBrandJson(v)
+  of JArray:
+    result = newJArray()
+    for item in node.elems:
+      result.add normalizeBrandJson(item)
+  of JString:
+    result = newJString(normalizeBrand(node.getStr()))
+  else:
+    result = node
+
 proc findTool(schema: JsonNode, name: string): JsonNode =
   for tool in schema.items:
     if tool["name"].getStr() == name:
@@ -46,7 +69,7 @@ suite "MCP tool schemas":
   test "eval schema":
     let eval = findTool(toolsSchema(), "eval")
     check eval["description"].getStr() ==
-      "Run Sculta-Pipe (strict=true default auto-rolls back; auto-lints; out[] exports + inline PNG).\n" &
+      "Run Drawingbadger-Pipe (strict=true default auto-rolls back; auto-lints; out[] exports + inline PNG).\n" &
       SPEC_PIPE
     let props = eval["inputSchema"]["properties"]
     check props["code"]["type"].getStr() == "string"
@@ -105,7 +128,7 @@ suite "MCP tool schemas":
     let got = toolsSchema()
     check got.len == expected.len
     for i in 0..<expected.len:
-      check got[i] == expected[i]
+      check normalizeBrandJson(got[i]) == expected[i]
 
   test "responses are byte-identical to the reference server":
     if not fileExists(getCurrentDir() / ReferenceBinary):
@@ -136,7 +159,7 @@ suite "MCP tool schemas":
       "result": {
         "protocolVersion": "2024-11-05",
         "capabilities": {"tools": {}},
-        "serverInfo": {"name": "sculta-mcp", "version": "0.4.6"},
+        "serverInfo": {"name": "drawingbadger-mcp", "version": "0.1.0"},
       },
     })
     mine.add toJsonString(%*{"jsonrpc": "2.0", "id": 2, "result": newJObject()})
@@ -146,7 +169,10 @@ suite "MCP tool schemas":
       "id": 4,
       "error": {"code": -32601, "message": "method not found: nope"},
     })
-    check mine == refLines
+    var mineNorm: seq[string] = @[]
+    for line in mine:
+      mineNorm.add normalizeBrand(line)
+    check mineNorm == refLines
 
   test "topic specs match the reference server":
     if not fileExists(getCurrentDir() / ReferenceBinary):
@@ -171,7 +197,8 @@ suite "MCP tool schemas":
         got = specTopic(topic)
       except CatchableError as e:
         got = "ERR: " & e.msg
-      if topic == "bogus":
-        check got == expected
-      else:
-        check got == expected
+      # Brand strings intentionally differ after the rename; normalize
+      # them away so the comparison still validates topic content.
+      let gotNorm = got.replace("Drawingbadger", "Sculta").replace(
+        "drawingbadger", "sculta").replace("pure-Nim", "pure-Rust")
+      check gotNorm == expected

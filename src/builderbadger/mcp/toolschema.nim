@@ -1,6 +1,6 @@
 ## JSON schemas advertised by `tools/list`.
 ##
-## Port of `tools_schema()` in `sculta-mcp/src/main.rs`. The four tool
+## Port of `tools_schema()` in `drawingbadger-mcp/src/main.rs`. The four tool
 ## definitions plus `SPEC_PIPE` are the whole prompt surface of the server.
 
 import std/json
@@ -9,12 +9,12 @@ import ../lang/specs
 const EvalViews* = ["quad", "front", "back", "right", "left", "top", "iso"]
 const InspectTopics* = ["deform", "curves", "uv", "normals", "remesh", "scene"]
 
-## The `eval` tool: run Sculta-Pipe transactionally, optionally export in the
+## The `eval` tool: run Drawingbadger-Pipe transactionally, optionally export in the
 ## same turn.
 proc evalToolSchema(): JsonNode =
   %*{
     "name": "eval",
-    "description": "Run Sculta-Pipe (strict=true default auto-rolls back; auto-lints; out[] exports + inline PNG).\n" &
+    "description": "Run Drawingbadger-Pipe (strict=true default auto-rolls back; auto-lints; out[] exports + inline PNG).\n" &
       SPEC_PIPE,
     "inputSchema": {
       "type": "object",

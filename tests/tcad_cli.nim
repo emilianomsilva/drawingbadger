@@ -1,6 +1,6 @@
 ## Command-line surface: subcommands, exit codes, and text/JSON rendering.
 ##
-## Golden text captured from the Rust reference `sculta-cad` binary; the
+## Golden text captured from the Rust reference `drawingbadger-cad` binary; the
 ## outputs were diff-verified byte-for-byte during the port.
 
 import std/[json, options, os, strutils, unittest]
@@ -39,7 +39,7 @@ suite "CAD CLI":
   test "--version":
     let (code, text, _) = runCli(["--version"])
     check code == 0
-    check text == "sculta-cad 0.1.0\n"
+    check text == "drawingbadger-cad 0.1.0\n"
 
   test "no arguments prints help":
     let (code, text, _) = runCli([])
@@ -183,7 +183,7 @@ suite "CAD CLI":
     check fitCode == 2
     check fitErr.contains("invalid nominal diameter '2_0'")
     createDir(tmpDir)
-    let scriptPath = tmpDir / "setbad.sculta"
+    let scriptPath = tmpDir / "setbad.drawingbadger"
     writeFile(scriptPath, "width = 50.0\npart = box(width, 10, 2)\n")
     let (setCode, _, setErr) =
       runCli(["params", scriptPath, "--set", "width=abc"])
@@ -192,7 +192,7 @@ suite "CAD CLI":
 
   test "params schema text golden":
     createDir(tmpDir)
-    let scriptPath = tmpDir / "flange.sculta"
+    let scriptPath = tmpDir / "flange.drawingbadger"
     writeFile(scriptPath, """
 units("mm")
 width = 50.0    # [20..120, step=1] mm: Outer flange width
@@ -218,7 +218,7 @@ flange = box(width, 30, thick) | cut(cyl(bore_r, thick * 2, segs=32))
 
   test "params JSON schema golden":
     createDir(tmpDir)
-    let scriptPath = tmpDir / "simple.sculta"
+    let scriptPath = tmpDir / "simple.drawingbadger"
     writeFile(scriptPath, "width = 50.0 # [20..120, step=1] mm: Outer width\n")
     let (code, text, _) = runCli(["params", scriptPath, "--json"])
     check code == 0
@@ -231,7 +231,7 @@ flange = box(width, 30, thick) | cut(cyl(bore_r, thick * 2, segs=32))
 
   test "params out-of-bounds override is a usage error":
     createDir(tmpDir)
-    let scriptPath = tmpDir / "simple.sculta"
+    let scriptPath = tmpDir / "simple.drawingbadger"
     writeFile(scriptPath, "width = 50.0 # [20..120, step=1] mm: Outer width\n")
     let (code, _, err) =
       runCli(["params", scriptPath, "--set", "width=250"])
@@ -240,7 +240,7 @@ flange = box(width, 30, thick) | cut(cyl(bore_r, thick * 2, segs=32))
 
   test "params with overrides evaluates and exports":
     createDir(tmpDir)
-    let scriptPath = tmpDir / "eval.sculta"
+    let scriptPath = tmpDir / "eval.drawingbadger"
     writeFile(scriptPath, "width = 50.0 # [20..120, step=1] mm: Width\npart = box(width, 10, 2)\n")
     let outPath = tmpDir / "eval.glb"
     removeFile(outPath)
@@ -257,15 +257,15 @@ flange = box(width, 30, thick) | cut(cyl(bore_r, thick * 2, segs=32))
 
   test "params --no-bounds accepts an out-of-range override":
     createDir(tmpDir)
-    let scriptPath = tmpDir / "eval.sculta"
+    let scriptPath = tmpDir / "eval.drawingbadger"
     writeFile(scriptPath, "width = 50.0 # [20..120, step=1] mm: Width\npart = box(width, 10, 2)\n")
     let (code, _, _) = runCli([
       "params", scriptPath, "--set", "width=250", "--no-bounds"])
     check code == 0
 
-  test "cnc-check on a evaluated .sculta script":
+  test "cnc-check on a evaluated .drawingbadger script":
     createDir(tmpDir)
-    let scriptPath = tmpDir / "plate.sculta"
+    let scriptPath = tmpDir / "plate.drawingbadger"
     writeFile(scriptPath, "units(\"mm\")\nplate = box(60, 40, 10) | cut(cyl(5.0, 20, segs=32))\n")
     let (code, text, _) = runCli(["cnc-check", scriptPath])
     check code == 0

@@ -1,7 +1,7 @@
 ## LoadedInput, loaders, GLB/OBJ pre-validators, stdin sniffing.
 ##
-## Ported from `sculta-print/src/lib.rs` tests and
-## `tests/library_pipeline.rs::test_unit_bridge_and_input_formats_stl_obj_glb_sculta`.
+## Ported from `drawingbadger-print/src/lib.rs` tests and
+## `tests/library_pipeline.rs::test_unit_bridge_and_input_formats_stl_obj_glb_drawingbadger`.
 
 import std/[math, options, os, strutils, unittest]
 
@@ -97,7 +97,7 @@ suite "lib":
     let v2 = m.addVert(vec3(0.0, 1e308, 0.0))
     discard m.addFace(@[v0, v1, v2], 0, none(string))
     let loaded = LoadedInput(
-      sourceLabel: "huge", isScultaSource: false,
+      sourceLabel: "huge", isDrawingbadgerSource: false,
       meshUnit: none(Unit), kind: lkMesh, mesh: m, parts: @[],
       sceneUnit: DefaultUnit)
     expect InvalidMeshError:
@@ -128,7 +128,7 @@ suite "lib":
     check bare.partCount() == 1
     let commentExt = loadInputOrInline(
       "box(0.02, 0.02, 0.02, z0=0) # save as part.stl")
-    check commentExt.isScultaSource
+    check commentExt.isDrawingbadgerSource
     check commentExt.partCount() == 1
     expect InvalidMeshError:
       discard loadInputOrInline("-")
@@ -145,12 +145,12 @@ suite "lib":
     check caught.contains("I/O error")
 
   test "script units follow scene unit":
-    let loaded = loadScultaScript(
+    let loaded = loadDrawingbadgerScript(
       "units(\"mm\")\np = box(10, 1, 1)", "mm_part")
     let unit = loaded.resolveUnitsAndScale(umAuto, none(float))
     check unit.sourceUnit == "mm"
     check unit.scaleToMm == 1.0
-    let loadedCm = loadScultaScript(
+    let loadedCm = loadDrawingbadgerScript(
       "units(\"cm\")\np = box(10, 1, 1)", "cm_part")
     let unitCm = loadedCm.resolveUnitsAndScale(umAuto, none(float))
     check unitCm.sourceUnit == "cm"
@@ -163,20 +163,20 @@ suite "lib":
     let script =
       "body=box(10,10,10)\n_pin=box(2,2,2)\n" &
       "inst(_pin, at=[(20,0,0),(40,0,0)], name=\"pin\")"
-    let loaded = loadScultaScript(script, "assembly")
+    let loaded = loadDrawingbadgerScript(script, "assembly")
     check loaded.partCount() == 3
     let bb = loaded.loadedAabb()
     check abs(bb.size.x - 46.0) < 1e-6
     check abs(bb.size.y - 10.0) < 1e-6
     check abs(bb.size.z - 10.0) < 1e-6
 
-  test "file loading .sculta with scale composition":
+  test "file loading .drawingbadger with scale composition":
     let dir = getTempDir() / ("tprint_lib_" & $getCurrentProcessId())
     createDir(dir)
     defer:
       removeDir(dir)
-    writeFile(dir / "box_m.sculta", "b = box(0.04, 0.03, 0.02, z0=0)")
-    let loaded = loadInputPath(dir / "box_m.sculta")
+    writeFile(dir / "box_m.drawingbadger", "b = box(0.04, 0.03, 0.02, z0=0)")
+    let loaded = loadInputPath(dir / "box_m.drawingbadger")
     let unit = loaded.resolveUnitsAndScale(umMeters, some(2.0))
     check abs(unit.scaleToMm - 2000.0) < 1e-9
     let mm = loaded.scaledToMm(unit.scaleToMm)

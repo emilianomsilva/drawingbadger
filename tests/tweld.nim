@@ -1,5 +1,5 @@
 ## Differential tests for the weld sweep, ported from
-## `sculta-core/src/mesh/weld_tests.rs`.
+## `drawingbadger-core/src/mesh/weld_tests.rs`.
 
 import std/[algorithm, math, options, unittest]
 import builderbadger/core/[analytic, mesh, vecmath]

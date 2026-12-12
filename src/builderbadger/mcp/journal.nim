@@ -1,7 +1,7 @@
-## Optional JSONL session journal (`--log <path>` / `SCULTA_MCP_LOG`).
+## Optional JSONL session journal (`--log <path>` / `DRAWINGBADGER_MCP_LOG`).
 ##
 ## Port of `parse_log_path_from` and `append_journal_record` from
-## `sculta-mcp/src/main.rs`. One record per `tools/call`, appended as a single
+## `drawingbadger-mcp/src/main.rs`. One record per `tools/call`, appended as a single
 ## JSON line; logging failures never fail the request.
 
 import std/[json, math, options, os, strutils]

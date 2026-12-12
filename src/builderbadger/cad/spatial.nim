@@ -1,7 +1,7 @@
 ## Spatial grounding for CAD assemblies: point-at-the-part surface probing and
 ## persistent Named Spot anchor verification across parametric rebuilds.
 ##
-## Port of `sculta-cad/src/spatial.rs`. Powered by exact `AnalyticSurface` tags
+## Port of `drawingbadger-cad/src/spatial.rs`. Powered by exact `AnalyticSurface` tags
 ## so a 3D point immediately identifies whether the surface is planar,
 ## cylindrical (exact bore/boss diameter and axis), conical, spherical,
 ## toroidal, or freeform.
@@ -238,7 +238,7 @@ proc probeSceneSurface*(
         else: hit.distance < best.get.distance
       if replace:
         best = some(hit)
-    except ScultaError:
+    except DrawingbadgerError:
       continue
   if best.isNone:
     if partFilter.isSome:
@@ -272,7 +272,7 @@ proc verifyAnchors*(
     var ok = true
     try:
       hit = probeSceneSurface(s, a.point, a.part)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       # Rust formats the caught `CadError` with its `Display` prefix.
       probeErr = if e of CadError: cadErrorMessage(e) else: e.msg
       ok = false

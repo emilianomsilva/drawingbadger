@@ -1,16 +1,16 @@
-// Node host smoke test for build/sculta.wasm (sculta-wasm reactor module).
+// Node host smoke test for build/drawingbadger.wasm (drawingbadger-wasm reactor module).
 //
-// Usage: node tools/wasm_host_test.js [path-to-sculta.wasm]
+// Usage: node tools/wasm_host_test.js [path-to-drawingbadger.wasm]
 //
 // The module is a WASI reactor (--no-entry, no _start): instantiate with
 // wasi_snapshot_preview1 imports, call _initialize() (libc ctors) then
-// NimMain() (Nim runtime init), then drive the sculta_* C ABI exactly as
+// NimMain() (Nim runtime init), then drive the drawingbadger_* C ABI exactly as
 // the Rust module's host would: alloc -> write bytes -> call -> read the
-// result buffer via sculta_result_ptr/len/is_err -> dealloc.
+// result buffer via drawingbadger_result_ptr/len/is_err -> dealloc.
 
 const fs = require('fs');
 
-const path = process.argv[2] || 'build/sculta.wasm';
+const path = process.argv[2] || 'build/drawingbadger.wasm';
 
 function assert(cond, msg) {
   if (!cond) { console.error('FAIL:', msg); process.exit(1); }
@@ -79,52 +79,52 @@ function assert(cond, msg) {
   const enc = new TextEncoder(), dec = new TextDecoder();
   function putStr(s) {
     const b = enc.encode(s);
-    const p = ex.sculta_alloc(b.length);
+    const p = ex.drawingbadger_alloc(b.length);
     new Uint8Array(ex.memory.buffer).set(b, p);
     return [p, b.length];
   }
   function result() {
-    const p = ex.sculta_result_ptr(), l = ex.sculta_result_len();
+    const p = ex.drawingbadger_result_ptr(), l = ex.drawingbadger_result_len();
     return {
-      err: !!ex.sculta_result_is_err(),
+      err: !!ex.drawingbadger_result_is_err(),
       text: dec.decode(new Uint8Array(ex.memory.buffer).subarray(p, p + l)),
     };
   }
 
   // Spec text over the C ABI.
-  let n = ex.sculta_spec(0, 0);
+  let n = ex.drawingbadger_spec(0, 0);
   let r = result();
-  assert(!r.err && n === r.text.length, 'sculta_spec');
-  assert(r.text.startsWith('Sculta-Pipe'), 'spec head: ' + r.text.slice(0, 30));
+  assert(!r.err && n === r.text.length, 'drawingbadger_spec');
+  assert(r.text.startsWith('Drawingbadger-Pipe'), 'spec head: ' + r.text.slice(0, 30));
 
   // Session lifecycle + eval + inspect + export.
-  const id = ex.sculta_session_new();
+  const id = ex.drawingbadger_session_new();
   assert(id === 1, 'first session id is 1, got ' + id);
   const [cp, cl] = putStr('a = box(2,3,4)');
-  n = ex.sculta_session_eval(id, cp, cl, 0, 1);
+  n = ex.drawingbadger_session_eval(id, cp, cl, 0, 1);
   r = result();
-  ex.sculta_dealloc(cp, cl);
+  ex.drawingbadger_dealloc(cp, cl);
   assert(!r.err, 'eval failed: ' + r.text.slice(0, 120));
   assert(r.text.includes('(vol=24.000)'), 'eval volume: ' + r.text.slice(0, 120));
 
-  n = ex.sculta_session_inspect(id);
+  n = ex.drawingbadger_session_inspect(id);
   r = result();
   assert(!r.err, 'inspect failed: ' + r.text.slice(0, 120));
 
   const [ep, el] = putStr('obj');
   const [pp, pl] = putStr('a');
-  n = ex.sculta_session_export(id, ep, el, pp, pl, 0);
+  n = ex.drawingbadger_session_export(id, ep, el, pp, pl, 0);
   r = result();
-  ex.sculta_dealloc(ep, el);
-  ex.sculta_dealloc(pp, pl);
+  ex.drawingbadger_dealloc(ep, el);
+  ex.drawingbadger_dealloc(pp, pl);
   assert(!r.err, 'export failed: ' + r.text.slice(0, 120));
-  assert(r.text.startsWith('# Exported by sculta-core'), 'obj head');
+  assert(r.text.startsWith('# Exported by drawingbadger-core'), 'obj head');
 
   // Error path: unknown session id reports through the result buffer.
-  ex.sculta_session_inspect(9999);
+  ex.drawingbadger_session_inspect(9999);
   r = result();
   assert(r.err && r.text === 'invalid session id 9999', 'bad-id error: ' + r.text);
 
-  ex.sculta_session_free(id);
+  ex.drawingbadger_session_free(id);
   console.log('HOST FLOW OK');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

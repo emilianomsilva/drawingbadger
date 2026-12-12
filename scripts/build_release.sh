@@ -27,9 +27,9 @@ build() {
   stat -c '%n %s bytes' "$OUTDIR/$name"
 }
 
-build src/sculta.nim sculta
-build src/sculta_mcp.nim sculta-mcp
-build src/sculta_print.nim sculta-print
-build src/sculta_server.nim sculta-server
-build src/builderbadger/cad/cli.nim sculta-cad
+build src/drawingbadger.nim drawingbadger
+build src/drawingbadger_mcp.nim drawingbadger-mcp
+build src/drawingbadger_print.nim drawingbadger-print
+build src/drawingbadger_server.nim drawingbadger-server
+build src/builderbadger/cad/cli.nim drawingbadger-cad
 echo "release binaries in $OUTDIR/"

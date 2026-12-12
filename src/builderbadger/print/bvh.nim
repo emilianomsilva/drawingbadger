@@ -1,7 +1,7 @@
 ## Triangle BVH over a `PolyMesh`: Moller-Trumbore raycasting, Ericson
 ## closest-point surface distance, and AABB overlap queries.
 ##
-## Port of `sculta-print/src/bvh.rs`. The 4-wide tree itself is the core
+## Port of `drawingbadger-print/src/bvh.rs`. The 4-wide tree itself is the core
 ## `bvh4` module (same traversal callbacks); this module owns the triangle
 ## soup, the per-triangle AABB pre-test, and the hit records, exactly like
 ## the Rust wrapper. Closest-point math reuses `core/spatial.closestPtOnTri`.

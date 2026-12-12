@@ -6,9 +6,9 @@
 ## boundary. Annotate fallible procs with `.raises: [...]` where practical.
 
 type
-  ScultaError* = object of CatchableError
-  ParseError* = object of ScultaError
-  OpError* = object of ScultaError
-  ImportError* = object of ScultaError
-  ExportError* = object of ScultaError
-  SceneError* = object of ScultaError
+  DrawingbadgerError* = object of CatchableError
+  ParseError* = object of DrawingbadgerError
+  OpError* = object of DrawingbadgerError
+  ImportError* = object of DrawingbadgerError
+  ExportError* = object of DrawingbadgerError
+  SceneError* = object of DrawingbadgerError

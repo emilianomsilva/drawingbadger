@@ -36,13 +36,13 @@ suite "deform":
     var raised = false
     try:
       discard solidifyMesh(m, 0.0, 0.0, false, 2)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
     raised = false
     try:
       discard solidifyMesh(newPolyMesh(), 0.1, 0.0, false, 2)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -80,13 +80,13 @@ suite "deform":
     var raised = false
     try:
       discard deformSimple(m, "nope", 'z', 10.0, 0.0, 0, 2)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
     raised = false
     try:
       discard deformSimple(m, "twist", 'q', 10.0, 0.0, 0, 2)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 

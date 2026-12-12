@@ -1,12 +1,12 @@
 ## Export settings layered over the glTF writers: per-part and scene-default
 ## pivots, a scene-default smoothing angle, and provenance `extras`.
 ##
-## Port of `sculta-core/src/export_opts.rs`.
+## Port of `drawingbadger-core/src/export_opts.rs`.
 
 import std/[json, options, os, strutils]
 import ./[errors, exporters, instancing, mesh, units, vecmath]
 
-const EngineVersion = "0.4.6"
+const EngineVersion = "0.1.0"
 
 type
   ## Scene-wide glTF export defaults.
@@ -166,10 +166,10 @@ proc addGlbProvenance*(
     glb: seq[byte], unit: Unit, nodeExtras: seq[(string, JsonNode)]): seq[byte] =
   patchGlbJson(glb, proc(root: var JsonNode) =
     var asset = ensureObject(root, "asset")
-    asset["generator"] = %("sculta-core " & EngineVersion)
+    asset["generator"] = %("drawingbadger-core " & EngineVersion)
     var extras = ensureObject(asset, "extras")
-    extras["sculta_unit"] = %unit.symbol
-    extras["sculta_version"] = %EngineVersion
+    extras["drawingbadger_unit"] = %unit.symbol
+    extras["drawingbadger_version"] = %EngineVersion
     if nodeExtras.len == 0:
       return
     if root.kind != JObject or not root.hasKey("nodes"):
@@ -232,7 +232,7 @@ proc writeGlbBytesOptsNamed*(m: PolyMesh, opts: GlbOptions, name: string): seq[b
 
 ## Serialize one mesh to `.glb` bytes as a single node, honouring settings.
 proc writeGlbBytesOpts*(m: PolyMesh, opts: GlbOptions): seq[byte] =
-  writeGlbBytesOptsNamed(m, opts, "sculta_mesh")
+  writeGlbBytesOptsNamed(m, opts, "drawingbadger_mesh")
 
 ## `writeGlbBytesOpts` with the node (and mesh) named `name`.
 proc writeGlbBytesOptsNamed*(m: PolyMesh, opts: GlbOptions, name: string): seq[byte] =
@@ -267,7 +267,7 @@ proc exportMeshWithOptionsNamed*(
 
 ## Export by extension to `path`; `.glb` honours `opts.settings`.
 proc exportMeshWithOptions*(m: PolyMesh, path: string, opts: GlbOptions) =
-  exportMeshWithOptionsNamed(m, path, opts, "sculta_mesh")
+  exportMeshWithOptionsNamed(m, path, opts, "drawingbadger_mesh")
 
 ## `exportMeshWithOptions` with the `.glb` node named `name`.
 proc exportMeshWithOptionsNamed*(

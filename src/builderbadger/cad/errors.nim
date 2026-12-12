@@ -1,13 +1,13 @@
 ## Error hierarchy for the opt-in CAD companion crate.
 ##
-## Port of `sculta-cad/src/lib.rs`'s `CadError` enum. Rust models the variants
+## Port of `drawingbadger-cad/src/lib.rs`'s `CadError` enum. Rust models the variants
 ## as one enum; Nim uses a typed exception hierarchy rooted at the shared
-## `ScultaError` so callers can catch broadly or by variant.
+## `DrawingbadgerError` so callers can catch broadly or by variant.
 
 import ../core/errors
 
 type
-  CadError* = object of ScultaError
+  CadError* = object of DrawingbadgerError
   ## STEP parse error.
   StepParseError* = object of CadError
   ## NURBS construction/evaluation error.
@@ -22,7 +22,7 @@ type
   CadExportError* = object of CadError
   ## Scene bookkeeping error.
   CadSceneError* = object of CadError
-  ## Sculta-Pipe evaluation error.
+  ## Drawingbadger-Pipe evaluation error.
   LangError* = object of CadError
   ## I/O error.
   CadIoError* = object of CadError
@@ -97,7 +97,7 @@ func cadErrorMessage*(e: ref CatchableError): string =
   elif e of CadSceneError:
     "scene error: " & e.msg
   elif e of LangError:
-    "sculta-lang evaluation error: " & e.msg
+    "drawingbadger-lang evaluation error: " & e.msg
   elif e of CadIoError:
     "I/O error: " & e.msg
   else:

@@ -1,6 +1,6 @@
 ## JSON-RPC 2.0 stdio MCP server for the CAD companion crate.
 ##
-## Port of `sculta-cad/src/mcp.rs`. Exposes six focused mechanical CAD tools:
+## Port of `drawingbadger-cad/src/mcp.rs`. Exposes six focused mechanical CAD tools:
 ## `cad_inspect_step`, `cad_import_step`, `cad_cnc_check`, `cad_iso_fit`,
 ## `cad_params`, and `cad_probe`.
 
@@ -38,7 +38,7 @@ func toolsListJson*(): JsonNode =
     },
     {
       "name": "cad_import_step",
-      "description": "Import a STEP (.step/.stp) file into Sculta geometry (preserving analytic surfaces & colors) and optionally export to .glb/.png/.svg/.3mf/.stl/.obj/.step.",
+      "description": "Import a STEP (.step/.stp) file into Drawingbadger geometry (preserving analytic surfaces & colors) and optionally export to .glb/.png/.svg/.3mf/.stl/.obj/.step.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -52,7 +52,7 @@ func toolsListJson*(): JsonNode =
     },
     {
       "name": "cad_cnc_check",
-      "description": "Audit CNC machinability (6 analytic checks: watertight, bore L/D, internal corners, thin walls, standard drills, setups) on .sculta/.step/.glb/.obj/.stl or inline Sculta-Pipe.",
+      "description": "Audit CNC machinability (6 analytic checks: watertight, bore L/D, internal corners, thin walls, standard drills, setups) on .drawingbadger/.step/.glb/.obj/.stl or inline Drawingbadger-Pipe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -80,11 +80,11 @@ func toolsListJson*(): JsonNode =
     },
     {
       "name": "cad_params",
-      "description": "Extract slider parameter schema from a .sculta script, apply bounded overrides, compute variant drift, and optionally evaluate/export updated geometry.",
+      "description": "Extract slider parameter schema from a .drawingbadger script, apply bounded overrides, compute variant drift, and optionally evaluate/export updated geometry.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "input": {"type": "string", "description": "Path to .sculta file or inline Sculta-Pipe script"},
+          "input": {"type": "string", "description": "Path to .drawingbadger file or inline Drawingbadger-Pipe script"},
           "overrides": {"type": "object", "additionalProperties": {"type": "number"}},
           "enforce_bounds": {"type": "boolean"},
           "out": {"type": "string", "description": "Optional output path (.glb, .step, .3mf, .stl, .svg, .png)"},
@@ -165,7 +165,7 @@ proc ioErrorDisplay(e: ref CatchableError): string =
 proc checkRoot(roots: seq[string], p, what: string) =
   try:
     checkInsideRoots(roots, p, what)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     raise newException(McpToolError, e.msg)
 
 proc loadStepBytesArg(args: JsonNode, roots: seq[string]): string =
@@ -399,7 +399,7 @@ proc toolProbe(args: JsonNode, roots: seq[string]): JsonNode =
       # Rust `.map_err(|e| e.to_string())` on `set_part` (SceneError text).
       try:
         discard s.setPart("part", loaded.mesh)
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(McpToolError, e.msg)
     let results = verifyAnchors(s, anchors, posTol, detachTol, normalTolDeg)
     var arr = newJArray()
@@ -468,7 +468,7 @@ proc handleRequestWithRoots*(
       "result": {
         "protocolVersion": "2024-11-05",
         "capabilities": {"tools": {}},
-        "serverInfo": {"name": "sculta-cad", "version": CadVersion},
+        "serverInfo": {"name": "drawingbadger-cad", "version": CadVersion},
       },
     }
   of "ping":

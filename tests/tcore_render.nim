@@ -50,7 +50,7 @@ suite "render":
     var raised = false
     try:
       discard renderViewPngBytes(m, 128, "nope")
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -78,7 +78,7 @@ suite "render":
     var raised = false
     try:
       discard renderCameraPngBytes(m, c)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -90,7 +90,7 @@ suite "render":
     var raised = false
     try:
       discard renderCameraPngBytes(m, c)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -99,7 +99,7 @@ suite "render":
     var raised = false
     try:
       discard renderQuadPngBytes(m, 128)
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
@@ -111,7 +111,7 @@ suite "render":
     check "FRONT (X-Z)" in svg
     check "ISOMETRIC 3/4" in svg
     check "widget &amp; &lt;part>" in svg
-    check "SCULTA v0.4.6 CAD" in svg
+    check "DRAWINGBADGER v0.1.0 CAD" in svg
     check "WATERTIGHT (NM=0)" in svg
     check "SIZE: 2.000 x 1.000 x 0.500 m" in svg
     # Unit-aware labels.
@@ -120,7 +120,7 @@ suite "render":
     var raised = false
     try:
       discard renderBlueprintSvgString(newPolyMesh(), "empty")
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 

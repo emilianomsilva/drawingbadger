@@ -1,6 +1,6 @@
 ## Curves & 2D Sketch Extrusion with Holes.
 ##
-## Port of `sculta-core/src/curves.rs`:
+## Port of `drawingbadger-core/src/curves.rs`:
 ## - Bezier & clamped uniform B-Spline / NURBS 3D curve evaluators (Cox-de Boor)
 ## - 2D polygon extrusion with arbitrary inner holes (mutual-visibility bridge
 ##   + ear-clipping)
@@ -16,9 +16,9 @@ type
 ## Evaluate a Bezier curve (De Casteljau) across `segs` segments.
 func evalBezier3d*(ctrl: seq[Vec3], segsIn: int): seq[Vec3] =
   if ctrl.len < 2:
-    raise newException(ScultaError, "bezier requires at least 2 control points")
+    raise newException(DrawingbadgerError, "bezier requires at least 2 control points")
   if ctrl.len > 64:
-    raise newException(ScultaError, "bezier exceeds 64 control points")
+    raise newException(DrawingbadgerError, "bezier exceeds 64 control points")
   let segs = clamp(segsIn, 4, 128)
   var work = newSeq[Vec3](ctrl.len)
   for i in 0..segs:
@@ -42,9 +42,9 @@ func evalNurbs3d*(
 ): seq[Vec3] =
   let n = ctrl.len
   if n < 2:
-    raise newException(ScultaError, "nurbs requires at least 2 control points")
+    raise newException(DrawingbadgerError, "nurbs requires at least 2 control points")
   if n > 128:
-    raise newException(ScultaError, "nurbs exceeds 128 control points")
+    raise newException(DrawingbadgerError, "nurbs exceeds 128 control points")
   let p = clamp(degree, 1, min(n - 1, 5))
   let segs = clamp(segsIn, 4, 128)
 
@@ -368,12 +368,12 @@ func makeExtrude2dWithHoles*(
     opId: uint32,
 ): PolyMesh =
   if outerIn.len < 3:
-    raise newException(ScultaError, "extrude2d requires at least 3 outer polygon points")
+    raise newException(DrawingbadgerError, "extrude2d requires at least 3 outer polygon points")
   if holesIn.len > 32:
-    raise newException(ScultaError, "extrude2d exceeds maximum of 32 holes")
+    raise newException(DrawingbadgerError, "extrude2d exceeds maximum of 32 holes")
   let (zLo, zHi) = if z0 <= z1: (z0, z1) else: (z1, z0)
   if abs(zHi - zLo) < 1e-6:
-    raise newException(ScultaError, "extrude2d height must be non-zero")
+    raise newException(DrawingbadgerError, "extrude2d height must be non-zero")
 
   var outer = outerIn
   if polyArea2d(outer) < 0.0:
@@ -382,7 +382,7 @@ func makeExtrude2dWithHoles*(
   var holes: seq[seq[Point2d]] = @[]
   for h in holesIn:
     if h.len < 3:
-      raise newException(ScultaError, "each hole polygon must have >= 3 points")
+      raise newException(DrawingbadgerError, "each hole polygon must have >= 3 points")
     var hv = h
     if polyArea2d(hv) > 0.0:
       reverse(hv) # CW for inner holes
@@ -504,11 +504,11 @@ proc makeSweepAdvanced*(
     opId: uint32,
 ): PolyMesh =
   if profile2d.len < 3:
-    raise newException(ScultaError, "sweep requires >= 3 profile points")
+    raise newException(DrawingbadgerError, "sweep requires >= 3 profile points")
   if path.len < 2:
-    raise newException(ScultaError, "sweep requires >= 2 path points")
+    raise newException(DrawingbadgerError, "sweep requires >= 2 path points")
   if path.len > 256:
-    raise newException(ScultaError, "sweep path exceeds 256 points")
+    raise newException(DrawingbadgerError, "sweep path exceeds 256 points")
   var prof = profile2d
   if polyArea2d(prof) < 0.0:
     reverse(prof)
@@ -556,18 +556,18 @@ proc makeGear*(
     opId: uint32,
 ): PolyMesh =
   if teeth < 4 or teeth > 200:
-    raise newException(ScultaError, "gear: teeth must be in 4..=200 (got " & $teeth & ")")
+    raise newException(DrawingbadgerError, "gear: teeth must be in 4..=200 (got " & $teeth & ")")
   if not module.isFinite or module <= 1e-6:
-    raise newException(ScultaError, "gear: module must be finite and > 0 (got " & rustFloat(module) & ")")
+    raise newException(DrawingbadgerError, "gear: module must be finite and > 0 (got " & rustFloat(module) & ")")
   if not height.isFinite or height <= 1e-6:
-    raise newException(ScultaError, "gear: height must be finite and > 0 (got " & rustFloat(height) & ")")
+    raise newException(DrawingbadgerError, "gear: height must be finite and > 0 (got " & rustFloat(height) & ")")
   if not pressureAngleDeg.isFinite or pressureAngleDeg < 5.0 or pressureAngleDeg > 45.0:
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "gear: pressure_angle must be in 5..=45 degrees (got " & rustFloat(pressureAngleDeg) & ")")
   if not bore.isFinite or bore < 0.0:
     raise newException(
-      ScultaError, "gear: bore radius must be finite and >= 0 (got " & rustFloat(bore) & ")")
+      DrawingbadgerError, "gear: bore radius must be finite and >= 0 (got " & rustFloat(bore) & ")")
 
   let z = float(teeth)
   let rp = module * z * 0.5
@@ -580,7 +580,7 @@ proc makeGear*(
 
   if bore > 0.0 and bore >= rf - 1e-4:
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "gear: bore radius (" & formatFloat(bore, ffDecimal, 4) &
         ") must be smaller than root radius (" & formatFloat(rf, ffDecimal, 4) & ")")
 

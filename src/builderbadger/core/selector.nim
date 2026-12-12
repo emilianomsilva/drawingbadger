@@ -1,6 +1,6 @@
 ## Persistent semantic & geometric selectors for faces and edges.
 ##
-## Port of `sculta-core/src/selector.rs`.
+## Port of `drawingbadger-core/src/selector.rs`.
 ##
 ## Material assignment lives here rather than on `PolyMesh` because Nim does
 ## not allow the cyclic import that Rust's single crate permits.
@@ -83,7 +83,7 @@ func parseCoord(s: string, start: int): float =
   try:
     parseFloat(s[start..^1].strip())
   except ValueError as e:
-    raise newException(ScultaError, e.msg)
+    raise newException(DrawingbadgerError, e.msg)
 
 ## Parse a simple textual face selector. Bare identifiers fall back to tags.
 func parseFaceSelector*(input: string): FaceSelector =
@@ -199,10 +199,10 @@ func parseEdgeSelector*(input: string): EdgeSelector =
       try:
         EdgeSelector(kind: eskSharp, minDeg: parseFloat(rest))
       except ValueError as e:
-        raise newException(ScultaError, e.msg)
+        raise newException(DrawingbadgerError, e.msg)
     else:
       raise newException(
-        ScultaError,
+        DrawingbadgerError,
         "unknown edge selector '" & s &
           "' (valid: all, vertical, horizontal, top_rim, bottom_rim, outer_rim, sharp, sharp:<deg>, boundary)",
       )
@@ -301,7 +301,7 @@ proc assignMaterial*(m: var PolyMesh, mat: Material, tagFilter: Option[string] =
       let sel = parseFaceSelector(tagFilter.get)
       m.assignMaterialSelector(mat, sel)
       return
-    except ScultaError:
+    except DrawingbadgerError:
       discard
   if tagFilter.isSome and m.materials.len == 0:
     m.materials.add(defaultMaterial())

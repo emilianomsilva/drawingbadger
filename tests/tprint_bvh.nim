@@ -1,6 +1,6 @@
 ## Triangle BVH raycast / closest-point / AABB queries.
 ##
-## Ported from `sculta-print/src/bvh.rs` tests.
+## Ported from `drawingbadger-print/src/bvh.rs` tests.
 
 import std/[math, options, unittest]
 

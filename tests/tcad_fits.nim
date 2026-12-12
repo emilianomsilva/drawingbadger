@@ -1,7 +1,7 @@
 ## ISO 286 fits + metric fastener table.
 ##
-## Golden values captured from the Rust reference `sculta-cad fit ... --json`
-## / `sculta-cad hardware ... --json`.
+## Golden values captured from the Rust reference `drawingbadger-cad fit ... --json`
+## / `drawingbadger-cad hardware ... --json`.
 
 import std/[math, unittest]
 import builderbadger/cad/[errors, fits]

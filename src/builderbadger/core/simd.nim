@@ -1,6 +1,6 @@
 ## 4-lane `f32` SIMD abstraction (`F32x4` + `Mask32x4`).
 ##
-## Port of `sculta-core/src/simd.rs` using the aligned scalar fallback backend:
+## Port of `drawingbadger-core/src/simd.rs` using the aligned scalar fallback backend:
 ## results are bit-identical to the vector backends.
 
 type

@@ -1,4 +1,4 @@
-## Preview rendering and blueprint drawing for the `sculta` CLI.
+## Preview rendering and blueprint drawing for the `drawingbadger` CLI.
 ##
 ## Thin adapter over `builderbadger/core/render.nim`: merges the requested
 ## parts, reads the optional JSON camera frame, and maps renderer errors to
@@ -20,15 +20,15 @@ proc writeOutputBytes(path: string, bytes: seq[byte]) =
       f.close()
   except IOError:
     raise newException(
-      ScultaError, "operation failed: create " & path & ": " & rustIoReasonForPath(path)
+      DrawingbadgerError, "operation failed: create " & path & ": " & rustIoReasonForPath(path)
     )
 
 ## Re-wrap a renderer error the way `SceneError::OpFailed` does.
-proc opFailed(e: ref ScultaError): ref ScultaError =
+proc opFailed(e: ref DrawingbadgerError): ref DrawingbadgerError =
   if e.msg.startsWith("operation failed: "):
     e
   else:
-    newException(ScultaError, "operation failed: " & e.msg)
+    newException(DrawingbadgerError, "operation failed: " & e.msg)
 
 func toBytes(data: seq[uint8]): seq[byte] =
   result = newSeq[byte](data.len)
@@ -40,11 +40,11 @@ proc renderPreviewBytes*(
     parts: OrderedTable[string, PolyMesh], size: int, view: string, all: bool
 ): seq[byte] =
   if parts.len == 0:
-    raise newException(ScultaError, "scene has no parts to export")
+    raise newException(DrawingbadgerError, "scene has no parts to export")
   let mesh = if all: mergedParts(parts) else: lastPart(parts)
   try:
     toBytes(renderViewPngBytes(mesh, size, view))
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     raise opFailed(e)
 
 ## Render a preview PNG of the last part, or of the whole scene when `all`.
@@ -169,7 +169,7 @@ func arrayElementSpans(text: string, arrStart: int): seq[(int, int)] =
 type
   ## Camera JSON error carrying its byte position, so schema and syntax
   ## failures can be ordered the way serde interleaves them.
-  CameraError = object of ScultaError
+  CameraError = object of DrawingbadgerError
     errPos: int
 
 proc raiseCam(msg: string, pos: int) {.noreturn.} =
@@ -506,10 +506,10 @@ proc parseCamera(path: string): Camera =
     text = readFile(path)
   except IOError:
     raise newException(
-      ScultaError, "operation failed: read " & path & ": " & rustIoReasonForPath(path)
+      DrawingbadgerError, "operation failed: read " & path & ": " & rustIoReasonForPath(path)
     )
   template camErr(m: string): untyped =
-    newException(ScultaError, "operation failed: camera " & path & ": " & m)
+    newException(DrawingbadgerError, "operation failed: camera " & path & ": " & m)
   let rootStart = skipWs(text, 0)
   let rootEnd = if rootStart < text.len: valueEnd(text, rootStart) else: rootStart
   let syn = scanJsonSyntax(text)
@@ -540,12 +540,12 @@ proc renderCamera*(
     parts: OrderedTable[string, PolyMesh], cameraPath, pngPath: string, all: bool
 ) =
   if parts.len == 0:
-    raise newException(ScultaError, "scene has no parts to export")
+    raise newException(DrawingbadgerError, "scene has no parts to export")
   let camera = parseCamera(cameraPath)
   let mesh = if all: mergedParts(parts) else: lastPart(parts)
   try:
     writeOutputBytes(pngPath, toBytes(renderCameraPngBytes(mesh, camera)))
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     raise opFailed(e)
 
 # ---------------------------------------------------------------------------
@@ -557,14 +557,14 @@ proc blueprintSvgText*(
     parts: OrderedTable[string, PolyMesh], unit: Unit, all: bool
 ): string =
   if parts.len == 0:
-    raise newException(ScultaError, "scene has no parts to export")
+    raise newException(DrawingbadgerError, "scene has no parts to export")
   let mesh = if all: mergedParts(parts) else: lastPart(parts)
-  let title = if all: "sculta_scene" else: lastPartName(parts)
+  let title = if all: "drawingbadger_scene" else: lastPartName(parts)
   try:
     # The core writer currently escapes quotes inside attribute values
     # (`x=\"36.0\"`); valid SVG needs them unescaped. Idempotent once fixed.
     renderBlueprintSvgStringWithUnit(mesh, title, unit).replace("\\\"", "\"")
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     raise opFailed(e)
 
 ## Draw the 3-view + isometric blueprint SVG for the last part or the scene.
@@ -576,5 +576,5 @@ proc drawBlueprint*(
     writeFile(path, svg)
   except IOError:
     raise newException(
-      ScultaError, "operation failed: create " & path & ": " & rustIoReasonForPath(path)
+      DrawingbadgerError, "operation failed: create " & path & ": " & rustIoReasonForPath(path)
     )

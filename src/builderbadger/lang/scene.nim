@@ -1,6 +1,6 @@
-## Language-level scene state for the Sculta-Pipe and Sculta-DSL evaluators.
+## Language-level scene state for the Drawingbadger-Pipe and Drawingbadger-DSL evaluators.
 ##
-## The Rust reference keeps this state in `sculta-core`'s `Scene`. The Nim
+## The Rust reference keeps this state in `drawingbadger-core`'s `Scene`. The Nim
 ## kernel's scene module is not ported yet, so this module provides the subset
 ## the language layer needs: named parts with cached invariants, persisted
 ## scalars, groups, instance sets, checkpoint/rollback/undo history,
@@ -41,7 +41,7 @@ type
     overlapCache*: Option[OverlapCheck]
     selfIxCache*: Option[OverlapCheck]
 
-  ## Compact result of an evaluation, mirroring `sculta_core::Observation`.
+  ## Compact result of an evaluation, mirroring `drawingbadger_core::Observation`.
   LangObservation* = object
     ok*: bool
     elapsedMs*: float
@@ -519,7 +519,7 @@ proc resolveImportPath*(s: LangScene, pathOrKey: string): string =
   var canonFile: string
   try:
     canonFile = canonicalizePath(pathOrKey)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     raise newException(
       ImportError,
       "cannot resolve import path '" & pathOrKey & "': " & e.msg)
@@ -528,7 +528,7 @@ proc resolveImportPath*(s: LangScene, pathOrKey: string): string =
     var canonRoot: string
     try:
       canonRoot = canonicalizePath(root)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(
         ImportError, "invalid filesystem import root '" & root & "': " & e.msg)
     if canonFile == canonRoot or canonFile.startsWith(canonRoot & "/") or
@@ -545,7 +545,7 @@ proc resolveImportPath*(s: LangScene, pathOrKey: string): string =
       if canonFile == canonRoot or canonFile.startsWith(canonRoot & "/") or
           canonRoot == "/":
         return canonFile
-    except ScultaError:
+    except DrawingbadgerError:
       discard
   var list: seq[string] = @[]
   if s.fsImportRoot.isSome:

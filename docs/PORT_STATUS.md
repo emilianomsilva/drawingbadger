@@ -5,16 +5,16 @@ Verified with the test suites listed at the bottom.
 
 ## Crate summary
 
-| Rust crate | Nim location | Status |
+| Drawingbadger crate (Nim) | Nim location | Status |
 |---|---|---|
-| `sculta-core` | `src/builderbadger/core/` | ported (incl. BVH-localized boolean fast path, incremental `certify_from_operand` prover, batch spatial clustering) |
-| `sculta-lang` | `src/builderbadger/lang/` | ported (incl. `text3d`) |
-| `sculta-cli` | `src/sculta.nim`, `src/builderbadger/cli/` | ported; 31/31 parity fixtures, with and without `--ignore-text` |
-| `sculta-mcp` | `src/sculta_mcp.nim`, `src/builderbadger/mcp/` | ported; differential transcripts byte-identical (timing normalized) |
-| `sculta-cad` | `src/builderbadger/cad/` | ported; STEP import complete |
-| `sculta-print` | `src/sculta_print.nim`, `src/builderbadger/print/` | ported; GLB/STEP/3MF exports byte-identical on differential probes; MCP is the binary's own `--mcp` mode, as in Rust |
-| `sculta-server` | `src/sculta_server.nim`, `src/builderbadger/server/` | ported; handler/transport differentials match the Rust oracle |
-| `sculta-wasm` | `src/builderbadger/wasm/` | ported; `.wasm` artifact builds via `scripts/build_wasm.sh` (clang + wasm-ld + wasi-libc) and passes the Node host test (`tools/wasm_host_test.js`); all 29 exports present |
+| `drawingbadger-core` | `src/builderbadger/core/` | ported (incl. BVH-localized boolean fast path, incremental `certify_from_operand` prover, batch spatial clustering) |
+| `drawingbadger-lang` | `src/builderbadger/lang/` | ported (incl. `text3d`) |
+| `drawingbadger-cli` | `src/drawingbadger.nim`, `src/builderbadger/cli/` | ported; 31/31 parity fixtures, with and without `--ignore-text` |
+| `drawingbadger-mcp` | `src/drawingbadger_mcp.nim`, `src/builderbadger/mcp/` | ported; differential transcripts match after brand-string normalization (timing also normalized) |
+| `drawingbadger-cad` | `src/builderbadger/cad/` | ported; STEP import complete |
+| `drawingbadger-print` | `src/drawingbadger_print.nim`, `src/builderbadger/print/` | ported; exports match the Rust oracle (GLB/STEP differ only in brand strings); MCP is the binary's own `--mcp` mode, as in Rust |
+| `drawingbadger-server` | `src/drawingbadger_server.nim`, `src/builderbadger/server/` | ported; handler/transport differentials match the Rust oracle |
+| `drawingbadger-wasm` | `src/builderbadger/wasm/` | ported; `.wasm` artifact builds via `scripts/build_wasm.sh` (clang + wasm-ld + wasi-libc) and passes the Node host test (`tools/wasm_host_test.js`); all 29 exports present |
 
 ## Module notes
 
@@ -29,12 +29,12 @@ Verified with the test suites listed at the bottom.
   variant is output-identical but slower on huge localized cases (perf only).
 - `simd.rs` is scalar-only in Nim (same IEEE values, NaN-lane semantics
   matching `f32::min/max`, no vector intrinsics).
-- `sculta-cad` bridges core pieces through public core APIs
+- `drawingbadger-cad` bridges core pieces through public core APIs
   (`core/scene.nim`, `core/features.nim`, `core/fs_roots.nim`) and reports
   unsupported exports through `CadExportError`.
 - Serde-faithful JSON text (sorted keys, Ryu floats, parse-error columns)
   lives in `mcp/jsoncodec.nim` and is reused by cad/print/server surfaces.
-- `sculta-wasm`: built with clang `--target=wasm32-wasi` (Nim 2.4.2 has
+- `drawingbadger-wasm`: built with clang `--target=wasm32-wasi` (Nim 2.4.2 has
   no `wasm32` OS target, so `--cpu:wasm32 --os:linux` plus passC/passL
   sysroot flags drive the C backend; see `scripts/build_wasm.sh`). The
   module is a reactor (`--no-entry`, `crt1-reactor.o`): hosts call
@@ -69,10 +69,10 @@ vs the Rust `--release` binaries, same workloads on both:
 
 | Binary | Nim release | Rust release |
 |---|---|---|
-| `sculta` | 3,334,584 B | 3,564,328 B |
-| `sculta-mcp` | 3,395,960 B | ~3.5 MB |
-| `sculta-print` | 3,740,600 B | ~4.0 MB |
-| `sculta-server` | 3,260,632 B | — |
+| `drawingbadger` | 3,338,680 B | 3,564,328 B |
+| `drawingbadger-mcp` | 3,395,960 B | ~3.5 MB |
+| `drawingbadger-print` | 3,740,600 B | ~4.0 MB |
+| `drawingbadger-server` | 3,260,632 B | — |
 
 | Workload (scene2 visual test) | Nim release | Rust |
 |---|---|---|
@@ -80,7 +80,8 @@ vs the Rust `--release` binaries, same workloads on both:
 | `eval --scene` | 27 ms / 6.0 MB | 9 ms / 6.0 MB |
 | `eval --render` 900×900 | 139 ms / 11.8 MB | 31 ms / 11.5 MB |
 
-Rendered PNGs are byte-identical between the two (same md5). Residual
+Rendered PNGs are byte-identical between the two (same md5); GLB/STEP
+exports differ only in brand strings (generator / FILE_NAME). Residual
 CPU gap (~3–4.5×) is the scalar `simd.rs` port plus allocation/refcount
 patterns; memory use is on par. `RELEASE_LTO=1 bash
 scripts/build_release.sh` (clang LTO) narrows render to ~86 ms.
@@ -96,13 +97,14 @@ Development/test builds keep Nim's debug profile on purpose.
 - `nimble parity` runs the differential harness against the Rust
   reference: **31/31 fixtures pass**, with and without `--ignore-text`.
 - Differential probes vs locally built Rust binaries: boolean/batch/
-  decimate fuzz, GLB/STEP byte-identity across shapes, print exports
-  (GLB/STEP/3MF byte-identical), server handler/transport matrices,
-  MCP float-echo sweep and transcript comparison.
-- Live smokes: all five binaries (`sculta`, `sculta-mcp`,
-  `sculta-print`, `sculta-server`, `sculta-cad`) build clean under the
+  decimate fuzz, GLB/STEP identity across shapes modulo brand strings,
+  print exports (3MF entries identical; GLB/STEP brand-only diffs),
+  server handler/transport matrices, MCP float-echo sweep and
+  transcript comparison (brand-normalized).
+- Live smokes: all five binaries (`drawingbadger`, `drawingbadger-mcp`,
+  `drawingbadger-print`, `drawingbadger-server`, `drawingbadger-cad`) build clean under the
   strict profile and answer real requests (eval, MCP initialize/tools/
   eval interactively, HTTP `/health` + `/v1/eval`).
-- Wasm: `scripts/build_wasm.sh` produces `build/sculta.wasm`;
-  `node tools/wasm_host_test.js build/sculta.wasm` drives the full
+- Wasm: `scripts/build_wasm.sh` produces `build/drawingbadger.wasm`;
+  `node tools/wasm_host_test.js build/drawingbadger.wasm` drives the full
   alloc/session/eval/inspect/export flow through the C ABI.

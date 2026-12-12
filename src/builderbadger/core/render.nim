@@ -1,6 +1,6 @@
 ## Software 3D preview renderer.
 ##
-## Port of `sculta-core/src/render.rs` and `render/camera.rs`: a 2x2 studio
+## Port of `drawingbadger-core/src/render.rs` and `render/camera.rs`: a 2x2 studio
 ## contact sheet (Front / Right / Top / Isometric) with Z-buffered
 ## hemisphere+key+rim shading, per-face PBR base colors, sharp feature-edge
 ## overlays, a pure-Nim PNG encoder, and an SVG engineering blueprint.
@@ -49,12 +49,12 @@ func fromDir(viewDir, worldUp: Vec3): OrthoCam =
 func newFrame(camera: Camera, m: PolyMesh): Frame =
   if not (camera.width >= 1 and camera.width <= 2048) or
       not (camera.height >= 1 and camera.height <= 2048):
-    raise newException(ScultaError, "camera width and height must each be in 1..=2048")
+    raise newException(DrawingbadgerError, "camera width and height must each be in 1..=2048")
   let eye = fromArray(camera.eye)
   let direction = fromArray(camera.target) - eye
   let axes = fromDir(direction, fromArray(camera.up).normalized)
   if axes.right.lenSq < 0.99 or not direction.len.isFinite:
-    raise newException(ScultaError, "eye, target and up must define a finite camera frame")
+    raise newException(DrawingbadgerError, "eye, target and up must define a finite camera frame")
   let height = float(camera.height)
   var scale = 1.0
   var perspective = false
@@ -67,7 +67,7 @@ func newFrame(camera: Camera, m: PolyMesh): Frame =
     perspective = true
   else:
     raise newException(
-      ScultaError, "supply one positive ortho_height or fov_y_degrees in (0, 180)")
+      DrawingbadgerError, "supply one positive ortho_height or fov_y_degrees in (0, 180)")
   let near = direction.len * 1e-4
   var lo = Inf
   var hi = NegInf
@@ -892,7 +892,7 @@ proc renderFramebuffer(
     frame: Option[Frame],
 ): seq[uint8] {.gcsafe.} =
   if frame.isNone and (m.faces.len == 0 or m.verts.len == 0):
-    raise newException(ScultaError, "cannot render empty mesh")
+    raise newException(DrawingbadgerError, "cannot render empty mesh")
 
   # Pre-extract indexed triangles with face + corner normals & base colors.
   var cornerNormals = none((seq[Vec3], seq[int]))
@@ -1500,7 +1500,7 @@ proc renderViewPngBytes*(m: PolyMesh, sizeIn: int, view: string): seq[uint8] =
     renderViewsToPng(m, size, @[("ISO", fromDir(vec3(-1.0, 1.0, -0.78), Vec3Z), vp)], false)
   else:
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "unknown render view '" & view & "' (expected quad|front|back|right|left|top|iso)")
 
 ## Render a named view to a PNG file.
@@ -1531,7 +1531,7 @@ func renderBlueprintSvgString*(m: PolyMesh, title: string): string =
 func renderBlueprintSvgStringWithUnit*(m: PolyMesh, title: string, unit: Unit): string =
   let unitSym = unit.symbol
   if m.faces.len == 0 or m.verts.len == 0:
-    raise newException(ScultaError, "cannot draw blueprint of empty mesh")
+    raise newException(DrawingbadgerError, "cannot draw blueprint of empty mesh")
   let inv = compute(m)
   let bb = m.aabb()
   let sz = bb.size
@@ -1666,13 +1666,13 @@ func renderBlueprintSvgStringWithUnit*(m: PolyMesh, title: string, unit: Unit): 
     if inv.watertight and inv.nonManifoldEdges == 0: "WATERTIGHT (NM=0)"
     else: "NON-MANIFOLD"
   let escTitle = title.replace("&", "&amp;").replace("<", "&lt;")
-  const Version = "0.4.6"
+  const Version = "0.1.0"
   svg.add("""<g font-family="ui-monospace, Menlo, monospace">
 <rect x="615" y="795" width="555" height="75" fill="#ffffff" stroke="#1e293b" stroke-width="1.5"/>
 <line x1="615" y1="825" x2="1170" y2="825" stroke="#1e293b" stroke-width="1"/>
 <line x1="900" y1="825" x2="900" y2="870" stroke="#1e293b" stroke-width="1"/>
 <text x="628" y="815" font-size="14" font-weight="700" fill="#0f172a">PART: """ & escTitle & """</text>
-<text x="1158" y="815" text-anchor="end" font-size="12" font-weight="700" fill="#2563eb">SCULTA v""" & Version & """ CAD</text>
+<text x="1158" y="815" text-anchor="end" font-size="12" font-weight="700" fill="#2563eb">DRAWINGBADGER v""" & Version & """ CAD</text>
 <text x="628" y="844" font-size="11" fill="#334155">SIZE: """ & ff(sz.x, 3) & " x " & ff(sz.y, 3) & " x " & ff(sz.z, 3) &
     " " & unitSym & """</text>
 <text x="628" y="861" font-size="11" fill="#334155">VOL:  """ & ff(inv.volume, 4) & " " & unitSym &

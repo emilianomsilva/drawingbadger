@@ -1,7 +1,7 @@
 ## Polyhedral B-Rep mesh with double-precision vertices, adjacency queries,
 ## persistent topological lineage, and semantic face tags.
 ##
-## Port of `sculta-core/src/mesh.rs`.
+## Port of `drawingbadger-core/src/mesh.rs`.
 
 import std/[algorithm, bitops, math, options, strutils, tables]
 import ./[analytic, errors, vecmath]
@@ -136,7 +136,7 @@ func parsePivot*(name: string): Pivot =
   of "base", "bottom": Pivot(kind: pkBase)
   else:
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "unknown pivot '" & other & "' (expected origin, center, base, or a point (x,y,z))",
     )
 

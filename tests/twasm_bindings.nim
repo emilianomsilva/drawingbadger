@@ -12,26 +12,26 @@ proc hostPtr(s: string): ptr uint8 =
   cast[ptr uint8](unsafeAddr s[0])
 
 proc readResult(): seq[byte] =
-  let n = int(scultaResultLenC())
+  let n = int(drawingbadgerResultLenC())
   result = newSeq[byte](n)
   if n > 0:
-    copyMem(addr result[0], scultaResultPtr(), n)
+    copyMem(addr result[0], drawingbadgerResultPtr(), n)
 
 proc readResultStr(): string =
   bytesToStr(readResult())
 
 proc isErrC(): bool =
-  scultaResultIsErrC() == 1'u32
+  drawingbadgerResultIsErrC() == 1'u32
 
 suite "wasm C-ABI allocator and result accessors":
   test "result starts empty":
-    check scultaResultLenC() == 0'u32
+    check drawingbadgerResultLenC() == 0'u32
     check not isErrC()
 
   test "alloc/dealloc round trip":
-    let p0 = scultaAlloc(0)
+    let p0 = drawingbadgerAlloc(0)
     check p0 != nil
-    let p = scultaAlloc(16)
+    let p = drawingbadgerAlloc(16)
     check p != nil
     var host: seq[byte] = @[1'u8, 2, 3, 4, 5, 6, 7, 8,
       9, 10, 11, 12, 13, 14, 15, 16]
@@ -39,24 +39,24 @@ suite "wasm C-ABI allocator and result accessors":
     var back = newSeq[byte](16)
     copyMem(addr back[0], p, 16)
     check back == host
-    scultaDealloc(p, 16)
-    scultaDealloc(p0, 0)
-    scultaDealloc(nil, 4)
+    drawingbadgerDealloc(p, 16)
+    drawingbadgerDealloc(p0, 0)
+    drawingbadgerDealloc(nil, 4)
 
 suite "wasm C-ABI pointer readers":
   test "null pointer with non-zero length is an error":
-    discard scultaSpecTopicC(nil, 4)
+    discard drawingbadgerSpecTopicC(nil, 4)
     check isErrC()
     check readResultStr() == "null pointer with non-zero length"
 
   test "zero length never dereferences, even when null":
-    discard scultaSpecTopicC(nil, 0)
+    discard drawingbadgerSpecTopicC(nil, 0)
     check isErrC()
     check readResultStr().contains("unknown spec topic")
 
   test "invalid utf-8 is an error naming the index":
     var bad = "\xff\xfe"
-    discard scultaSpecTopicC(hostPtr(bad), csize_t(bad.len))
+    discard drawingbadgerSpecTopicC(hostPtr(bad), csize_t(bad.len))
     check isErrC()
     check readResultStr().contains("invalid utf-8")
     check readResultStr().contains("index 0")
@@ -64,7 +64,7 @@ suite "wasm C-ABI pointer readers":
   test "utf-8 error reports maximal-subpart lengths like Rust":
     proc checkUtf8Err(bytes: string, expected: string) =
       var data = bytes
-      discard scultaSpecTopicC(hostPtr(data), csize_t(data.len))
+      discard drawingbadgerSpecTopicC(hostPtr(data), csize_t(data.len))
       check isErrC()
       check readResultStr() == "invalid utf-8: " & expected
     # Truncated sequences at end of input: incomplete form, no length.
@@ -89,149 +89,149 @@ suite "wasm C-ABI pointer readers":
   test "valid multi-byte utf-8 passes validation":
     # Reaches the session layer (unknown topic), not the utf-8 error.
     var eAcute = "\xC3\xA9"
-    discard scultaSpecTopicC(hostPtr(eAcute), csize_t(eAcute.len))
+    discard drawingbadgerSpecTopicC(hostPtr(eAcute), csize_t(eAcute.len))
     check isErrC()
     check readResultStr().contains("unknown spec topic")
     var emoji = "\xF0\x9F\x98\x80"
-    discard scultaSpecTopicC(hostPtr(emoji), csize_t(emoji.len))
+    discard drawingbadgerSpecTopicC(hostPtr(emoji), csize_t(emoji.len))
     check isErrC()
     check readResultStr().contains("unknown spec topic")
 
   test "valid topic through a host buffer":
     var topic = "deform"
-    discard scultaSpecTopicC(hostPtr(topic), csize_t(topic.len))
+    discard drawingbadgerSpecTopicC(hostPtr(topic), csize_t(topic.len))
     check not isErrC()
     check readResultStr().len > 0
-    check scultaResultLenC() == uint32(readResultStr().len)
-    check scultaResultPtr() != nil
+    check drawingbadgerResultLenC() == uint32(readResultStr().len)
+    check drawingbadgerResultPtr() != nil
 
 suite "wasm C-ABI host flow":
   test "spec via pointer":
-    discard scultaSpecC(1'u32, 0'u32)
+    discard drawingbadgerSpecC(1'u32, 0'u32)
     check not isErrC()
     check readResultStr() == SPEC_COMPACT
 
   test "new/eval/export/invariants/free over pointers":
-    let id = scultaSessionNewC()
+    let id = drawingbadgerSessionNewC()
     check id >= 1'u32
     var code = "b = box(1, 2, 3)"
-    discard scultaSessionEvalC(
+    discard drawingbadgerSessionEvalC(
       id, hostPtr(code), csize_t(code.len), 0'u32, 1'u32)
     check not isErrC()
     let obs = parseJson(readResultStr())
     check obs["ok"].getBool()
     check obs["parts"].hasKey("b")
     var ext = "obj"
-    discard scultaSessionExportC(
+    discard drawingbadgerSessionExportC(
       id, hostPtr(ext), csize_t(ext.len), nil, 0, 0'u32)
     check not isErrC()
     check readResultStr().contains("v ")
     var part = "b"
-    discard scultaSessionInvariantsC(id, hostPtr(part), csize_t(part.len))
+    discard drawingbadgerSessionInvariantsC(id, hostPtr(part), csize_t(part.len))
     check not isErrC()
     check parseJson(readResultStr())["faces"].getInt() > 0
-    discard scultaSessionSyncStatusC(id)
+    discard drawingbadgerSessionSyncStatusC(id)
     check not isErrC()
     check parseJson(readResultStr())["last_part"].getStr() == "b"
-    scultaSessionFreeC(id)
-    discard scultaSessionInspectC(id)
+    drawingbadgerSessionFreeC(id)
+    discard drawingbadgerSessionInspectC(id)
     check isErrC()
     check readResultStr() == "invalid session id " & $id
 
   test "eval_with_unit null vs empty unit pointer":
-    let id = scultaSessionNewC()
+    let id = drawingbadgerSessionNewC()
     var code = "b = box(1, 1, 1)"
-    discard scultaSessionEvalWithUnitC(
+    discard drawingbadgerSessionEvalWithUnitC(
       id, hostPtr(code), csize_t(code.len), 0'u32, 0'u32, nil, 0)
     check not isErrC()
     var dummy = "x"
-    discard scultaSessionEvalWithUnitC(
+    discard drawingbadgerSessionEvalWithUnitC(
       id, hostPtr(code), csize_t(code.len), 0'u32, 0'u32,
       hostPtr(dummy), 0)
     check isErrC()
     check readResultStr().contains("unknown unit ''")
     var unit = "mm"
-    discard scultaSessionEvalWithUnitC(
+    discard drawingbadgerSessionEvalWithUnitC(
       id, hostPtr(code), csize_t(code.len), 0'u32, 0'u32,
       hostPtr(unit), csize_t(unit.len))
     check not isErrC()
-    scultaSessionFreeC(id)
+    drawingbadgerSessionFreeC(id)
 
   test "insert_asset through an allocated buffer":
-    let src = scultaSessionNewC()
+    let src = drawingbadgerSessionNewC()
     var code = "b = box(1, 1, 1)"
-    discard scultaSessionEvalC(
+    discard drawingbadgerSessionEvalC(
       src, hostPtr(code), csize_t(code.len), 0'u32, 0'u32)
     check not isErrC()
     var ext = "obj"
-    discard scultaSessionExportC(
+    discard drawingbadgerSessionExportC(
       src, hostPtr(ext), csize_t(ext.len), nil, 0, 0'u32)
     check not isErrC()
     let objBytes = readResult()
-    let id = scultaSessionNewC()
-    let buf = scultaAlloc(csize_t(objBytes.len))
+    let id = drawingbadgerSessionNewC()
+    let buf = drawingbadgerAlloc(csize_t(objBytes.len))
     check buf != nil
     copyMem(buf, unsafeAddr objBytes[0], objBytes.len)
     var name = "part.obj"
-    discard scultaSessionInsertAssetC(
+    discard drawingbadgerSessionInsertAssetC(
       id, hostPtr(name), csize_t(name.len), buf, csize_t(objBytes.len))
     check not isErrC()
     check readResultStr() == "OK"
-    scultaDealloc(buf, csize_t(objBytes.len))
+    drawingbadgerDealloc(buf, csize_t(objBytes.len))
     var loadCode = "x = load(\"part.obj\")"
-    discard scultaSessionEvalC(
+    discard drawingbadgerSessionEvalC(
       id, hostPtr(loadCode), csize_t(loadCode.len), 0'u32, 0'u32)
     check not isErrC()
     check parseJson(readResultStr())["parts"].hasKey("x")
-    scultaSessionFreeC(src)
-    scultaSessionFreeC(id)
+    drawingbadgerSessionFreeC(src)
+    drawingbadgerSessionFreeC(id)
 
   test "remaining wrappers smoke":
-    let id = scultaSessionNewC()
+    let id = drawingbadgerSessionNewC()
     var code = "b = box(1, 2, 3)"
-    discard scultaSessionEvalC(
+    discard drawingbadgerSessionEvalC(
       id, hostPtr(code), csize_t(code.len), 0'u32, 0'u32)
     check not isErrC()
     var part = "b"
-    discard scultaSessionInspectPartC(id, hostPtr(part), csize_t(part.len))
+    discard drawingbadgerSessionInspectPartC(id, hostPtr(part), csize_t(part.len))
     check not isErrC()
     check readResultStr().contains("WT=ok")
-    discard scultaSessionLintC(id, 0'u32)
+    discard drawingbadgerSessionLintC(id, 0'u32)
     check not isErrC()
     check parseJson(readResultStr())["clean"].getBool()
     var action = "checkpoint"
     var tag = "v1"
-    discard scultaSessionTxC(
+    discard drawingbadgerSessionTxC(
       id, hostPtr(action), csize_t(action.len),
       hostPtr(tag), csize_t(tag.len))
     check readResultStr() == "OK checkpoint 'v1' saved (parts=1)"
     var unit = "cm"
-    discard scultaSessionSetUnitC(id, hostPtr(unit), csize_t(unit.len))
+    discard drawingbadgerSessionSetUnitC(id, hostPtr(unit), csize_t(unit.len))
     check readResultStr() == "cm"
-    discard scultaSessionMarkRenderedC(id)
+    discard drawingbadgerSessionMarkRenderedC(id)
     check readResultStr() == "OK"
-    discard scultaSessionExportSceneC(id)
+    discard drawingbadgerSessionExportSceneC(id)
     check readResultStr()[0..3] == "glTF"
     var fmt = "png"
-    discard scultaSessionExportSceneFormatC(
+    discard drawingbadgerSessionExportSceneFormatC(
       id, hostPtr(fmt), csize_t(fmt.len))
     check readResultStr()[0..3] == "\x89PNG"
-    discard scultaSessionExportScenePngC(id, 0'u32)
+    discard drawingbadgerSessionExportScenePngC(id, 0'u32)
     check readResultStr()[0..3] == "\x89PNG"
     var view = "iso"
-    discard scultaSessionExportPngViewC(
+    discard drawingbadgerSessionExportPngViewC(
       id, nil, 0, hostPtr(view), csize_t(view.len), 0'u32)
     check readResultStr()[0..3] == "\x89PNG"
-    discard scultaSessionExportViewPngC(
+    discard drawingbadgerSessionExportViewPngC(
       id, nil, 0, 0'u32, hostPtr(view), csize_t(view.len), 1'u32)
     check readResultStr()[0..3] == "\x89PNG"
-    discard scultaSessionExportScenePngViewC(
+    discard drawingbadgerSessionExportScenePngViewC(
       id, hostPtr(view), csize_t(view.len), 0'u32)
     check readResultStr()[0..3] == "\x89PNG"
-    discard scultaSessionExportSceneSvgC(id)
+    discard drawingbadgerSessionExportSceneSvgC(id)
     check not isErrC()
     check readResultStr().contains("<svg")
-    discard scultaSessionFeaturesC(id, hostPtr(part), csize_t(part.len))
+    discard drawingbadgerSessionFeaturesC(id, hostPtr(part), csize_t(part.len))
     check not isErrC()
     check parseJson(readResultStr())["part"].getStr() == "b"
-    scultaSessionFreeC(id)
+    drawingbadgerSessionFreeC(id)

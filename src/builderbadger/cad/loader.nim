@@ -1,7 +1,7 @@
 ## Input loading and scene export for the CAD companion crate.
 ##
-## Port of `sculta-cad/src/lib.rs` on top of the kernel `Scene`:
-## `.sculta`/`.step`/`.stp`/`.glb`/`.obj`/`.stl` inputs and scene export back
+## Port of `drawingbadger-cad/src/lib.rs` on top of the kernel `Scene`:
+## `.drawingbadger`/`.step`/`.stp`/`.glb`/`.obj`/`.stl` inputs and scene export back
 ## to `.glb`/`.step`/`.3mf`/`.stl`/`.obj`/`.svg`/`.png`.
 
 import std/[os, strutils]
@@ -64,8 +64,8 @@ func bytesToString*(bytes: openArray[byte]): string =
 # Loading
 # ---------------------------------------------------------------------------
 
-## Load geometry from raw bytes given a file extension (or inline Sculta-Pipe
-## script when `ext` is `"sculta"`). `load()`/`import()` inside a script may
+## Load geometry from raw bytes given a file extension (or inline Drawingbadger-Pipe
+## script when `ext` is `"drawingbadger"`). `load()`/`import()` inside a script may
 ## only read under `roots`.
 proc loadCadBytesWithRoots*(
     bytes: string, ext: string, roots: seq[string]
@@ -82,34 +82,34 @@ proc loadCadBytesWithRoots*(
     # Rust maps the core importer's `String` error to `CadError::InvalidGeometry`.
     try:
       meshInput(importMeshBytes(stringToBytes(bytes), ext))
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(InvalidGeometryError, e.msg)
-  of "sculta", "":
+  of "drawingbadger", "sculta", "":
     let utf8Err = rustUtf8Error(bytes)
     if utf8Err.len > 0:
-      raise newException(LangError, "non-UTF8 Sculta script: " & utf8Err)
-    let s = evalScultaScene(bytes, false, roots)
+      raise newException(LangError, "non-UTF8 Drawingbadger script: " & utf8Err)
+    let s = evalDrawingbadgerScene(bytes, false, roots)
     if s.partNames().len == 0:
-      raise newException(InvalidGeometryError, "Sculta-Pipe script produced no parts")
+      raise newException(InvalidGeometryError, "Drawingbadger-Pipe script produced no parts")
     sceneInput(s)
   else:
     raise newException(
       InvalidOptionError,
       "unsupported input extension '." & other &
-        "' (supported: .sculta, .step, .stp, .glb, .obj, .stl)",
+        "' (supported: .drawingbadger, .step, .stp, .glb, .obj, .stl)",
     )
 
 ## Load geometry from raw bytes given a file extension (unrestricted).
 proc loadCadBytes*(bytes: string, ext: string): LoadedCadInput =
   loadCadBytesWithRoots(bytes, ext, @[])
 
-## Load a `.sculta`, `.step`/`.stp`, `.glb`, `.obj`, or `.stl` file from disk,
+## Load a `.drawingbadger`, `.step`/`.stp`, `.glb`, `.obj`, or `.stl` file from disk,
 ## restricting reads to `roots`.
 proc loadCadPathWithRoots*(path: string, roots: seq[string]): LoadedCadInput =
   # Rust maps a root refusal to `CadError::Io(PermissionDenied, msg)`.
   try:
     checkInsideRoots(roots, path, "input path")
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     raise newException(CadIoError, e.msg)
   let ext = rustExtension(path).toLowerAscii()
   var bytes: string
@@ -129,7 +129,7 @@ proc loadCadPathWithRoots*(path: string, roots: seq[string]): LoadedCadInput =
 proc loadCadPath*(path: string): LoadedCadInput =
   loadCadPathWithRoots(path, @[])
 
-## Load either a file path on disk or an inline Sculta-Pipe script string,
+## Load either a file path on disk or an inline Drawingbadger-Pipe script string,
 ## restricting file reads to `roots`.
 proc loadCadPathOrInlineWithRoots*(
     input: string, roots: seq[string]
@@ -143,9 +143,9 @@ proc loadCadPathOrInlineWithRoots*(
   if trimmed.startsWith("ISO-10303-21;"):
     let imported = importStepBytes(trimmed)
     return sceneInput(imported.scene)
-  let s = evalScultaScene(trimmed, false, roots)
+  let s = evalDrawingbadgerScene(trimmed, false, roots)
   if s.partNames().len == 0:
-    raise newException(InvalidGeometryError, "Sculta-Pipe script produced no parts")
+    raise newException(InvalidGeometryError, "Drawingbadger-Pipe script produced no parts")
   sceneInput(s)
 
 ## Load either a file path on disk or an inline script (unrestricted).
@@ -179,7 +179,7 @@ proc exportSceneToPath*(
   of "png":
     try:
       s.renderPreviewSceneView(outPath, size, view)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(CadSceneError, e.msg)
     except IOError as e:
       raise newException(
@@ -192,7 +192,7 @@ proc exportSceneToPath*(
   of "svg":
     try:
       s.exportBlueprintSvgScene(outPath)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(CadSceneError, e.msg)
     except IOError as e:
       raise newException(
@@ -205,7 +205,7 @@ proc exportSceneToPath*(
   of "glb", "step", "stp", "3mf", "stl", "obj":
     try:
       s.exportScenePath(outPath)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(CadSceneError, e.msg)
     except IOError as e:
       raise newException(

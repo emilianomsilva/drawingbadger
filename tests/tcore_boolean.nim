@@ -63,13 +63,13 @@ suite "boolean overlap":
     var raised = false
     try:
       discard unionGlbParts(@[])
-    except ScultaError:
+    except DrawingbadgerError:
       raised = true
     check raised
 
   test "batch_clusters_disjoint_tools_like_the_reference":
     # Regression for topology drift: pairwise-disjoint tools are merged and
-    # applied in one boolean pass. Reference (Rust sculta 0.4.6): V=136 F=284.
+    # applied in one boolean pass. Reference (Rust oracle): V=136 F=284.
     var plate = makeBox(4.0, 4.0, 1.0, 1)
     var tools: seq[PolyMesh] = @[]
     for p in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]:
@@ -90,7 +90,7 @@ suite "boolean overlap":
   test "localized_boolean_keeps_untouched_quads":
     # Regression for topology drift: the localized fast path splices the
     # rebuilt patch onto untouched faces, preserving their original arity.
-    # Reference (Rust sculta 0.4.6): V=160 F=240 vol=1.943.
+    # Reference (Rust oracle): V=160 F=240 vol=1.943.
     let t = makeTorus(1.2, 0.3, 16, 10, 1)
     let c = makeCylinder(0.711, 2.174, 12, 2)
     let r = booleanOp(t, c, boDifference, none(string), 3)
@@ -222,7 +222,7 @@ suite "boolean overlap":
     var msg = ""
     try:
       discard booleanOp(big, tiny, boDifference, none(string), 1)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       msg = e.msg
     check msg == "cut: removed no material although the cutter " &
       "penetrates the part (part/tool size ratio 1.0e12 is beyond what " &
@@ -230,7 +230,7 @@ suite "boolean overlap":
     msg = ""
     try:
       discard booleanOp(big, tiny, boIntersect, none(string), 1)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       msg = e.msg
     check msg == "intersect: returned nothing although the operands " &
       "overlap (size ratio 1.0e12 is beyond what the boolean tolerance " &
@@ -242,7 +242,7 @@ suite "boolean overlap":
     msg = ""
     try:
       discard booleanOp(big, face, boUnion, none(string), 1)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       msg = e.msg
     check msg == "add: added nothing although the tool extends " &
       "outside the part (part/tool size ratio 1.0e11 is beyond what " &
@@ -254,7 +254,7 @@ suite "boolean overlap":
     check okRes.faces.len > 0
 
   test "benchmark_plate_counts_match_reference":
-    # Reference counts from the Rust sculta 0.4.6 binary for
+    # Reference counts from the Rust drawingbadger 0.1.0 binary for
     # bench/csg-style plate 10x6x0.5 with N 32-seg through-holes.
     proc plate(n: int): PolyMesh =
       var acc = makeBox(10.0, 6.0, 0.5, 1)
@@ -280,7 +280,7 @@ suite "boolean overlap":
     check i8.faces == 1078
     check abs(i8.volume - 29.71906993629682) < 1e-12
 
-    # 20 holes (bench/csg/plate20_batch.sculta): five batch groups, every one
+    # 20 holes (bench/csg/plate20_batch.drawingbadger): five batch groups, every one
     # localized. Pins the exact reference topology and tag histogram; the
     # pre-fix port drifted to V=1335 F=2746 because the assembly cleanup
     # skipped delaunay flips after an earlier stage had already reported a

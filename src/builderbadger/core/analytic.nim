@@ -1,6 +1,6 @@
 ## Exact analytic surface metadata tracked alongside `PolyMesh`.
 ##
-## Port of `sculta-core/src/analytic.rs` (subset needed by the mesh core:
+## Port of `drawingbadger-core/src/analytic.rs` (subset needed by the mesh core:
 ## constructors and rigid/uniform transforms). The polyhedral CSG kernel stays
 ## the topological oracle; these records are metadata for STEP export.
 

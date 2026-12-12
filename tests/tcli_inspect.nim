@@ -1,4 +1,4 @@
-## `sculta inspect`: mesh import and CAD feature report.
+## `drawingbadger inspect`: mesh import and CAD feature report.
 
 import std/[json, options, os, strutils, unittest]
 
@@ -66,7 +66,7 @@ suite "CLI inspect":
     try:
       discard inspectMesh(path, DefaultUnit, none(bool))
       check false
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       check e.msg.contains("unsupported import extension '.txt'")
     removeFile(path)
 
@@ -74,6 +74,6 @@ suite "CLI inspect":
     try:
       discard inspectMesh(tmpPath("missing.glb"), DefaultUnit, none(bool))
       check false
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       check e.msg.startsWith("read ")
       check e.msg.contains("No such file or directory (os error 2)")

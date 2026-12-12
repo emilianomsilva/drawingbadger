@@ -2,7 +2,7 @@
 ## quantized planar face clusters, 3D incremental convex hull facets, and
 ## fast DFM scoring.
 ##
-## Port of `sculta-print/src/orient.rs`.
+## Port of `drawingbadger-print/src/orient.rs`.
 
 import std/[algorithm, json, math, options, tables]
 

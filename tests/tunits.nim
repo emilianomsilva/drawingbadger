@@ -7,7 +7,7 @@ suite "Unit":
     check parseUnit("metres") == Unit.Meter
     check parseUnit("inches") == Unit.Inch
     check parseUnit("micron") == Unit.Micrometer
-    expect ScultaError:
+    expect DrawingbadgerError:
       discard parseUnit("parsec")
 
   test "default is meter":

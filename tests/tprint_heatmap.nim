@@ -1,6 +1,6 @@
 ## Heatmap palette, PNG rendering, and error guards.
 ##
-## Ported from `sculta-print/src/heatmap.rs` tests.
+## Ported from `drawingbadger-print/src/heatmap.rs` tests.
 
 import std/[options, sequtils, unittest]
 

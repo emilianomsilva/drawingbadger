@@ -1,8 +1,8 @@
-## Stateful MCP session: transactional Sculta-Pipe evaluation, checkpoints,
+## Stateful MCP session: transactional Drawingbadger-Pipe evaluation, checkpoints,
 ## staleness tracking, and the four agent tools (`eval`, `inspect`, `tx`,
 ## `export`).
 ##
-## Port of the tool handlers in `sculta-mcp/src/main.rs`. Evaluation runs on
+## Port of the tool handlers in `drawingbadger-mcp/src/main.rs`. Evaluation runs on
 ## `lang/scene.nim` (`LangScene`), the language layer's scene state, with the
 ## same checkpoint/rollback/undo semantics as the reference. For `inspect`
 ## lint output and every export, the state is mirrored into the kernel
@@ -54,7 +54,7 @@ proc canonicalRoots(roots: seq[string]): seq[string] =
       continue
     try:
       result.add canonicalPath(r)
-    except ScultaError:
+    except DrawingbadgerError:
       result.add r
 
 proc newSession*(roots: seq[string] = @[]): Session =
@@ -105,9 +105,9 @@ proc partListStr(scene: LangScene): string =
   let names = scene.partNames()
   if names.len == 0: "none" else: names.join(", ")
 
-proc unknownPart(name: string, scene: LangScene): ref ScultaError =
+proc unknownPart(name: string, scene: LangScene): ref DrawingbadgerError =
   newException(
-    ScultaError,
+    DrawingbadgerError,
     "unknown part '" & name & "' (existing parts: " & partListStr(scene) & ")")
 
 type InstCall = object
@@ -354,13 +354,13 @@ proc collectEvalOutPaths(args: JsonNode): seq[string] =
   if val.get.kind == JString and not isBigU64(val.get):
     let trimmed = val.get.getStr().strip
     if trimmed.len == 0:
-      raise newException(ScultaError, "ERR: 'out' path must be non-empty")
+      raise newException(DrawingbadgerError, "ERR: 'out' path must be non-empty")
     return @[trimmed]
   if val.get.kind != JArray:
-    raise newException(ScultaError, "ERR: 'out' must be a path string or array of path strings")
+    raise newException(DrawingbadgerError, "ERR: 'out' must be a path string or array of path strings")
   for item in val.get.items:
     if item.kind != JString or isBigU64(item) or item.getStr().strip.len == 0:
-      raise newException(ScultaError, "ERR: every entry in 'out' must be a non-empty string")
+      raise newException(DrawingbadgerError, "ERR: every entry in 'out' must be a non-empty string")
     let trimmed = item.getStr().strip
     if trimmed notin result:
       result.add trimmed
@@ -369,27 +369,27 @@ proc collectExportPaths(args: JsonNode): seq[string] =
   if field(args, "path").isSome:
     let p = strArg(args, "path")
     if p.isNone or p.get.strip.len == 0:
-      raise newException(ScultaError, "ERR: 'path' must be a non-empty string")
+      raise newException(DrawingbadgerError, "ERR: 'path' must be a non-empty string")
     result.add p.get.strip
   if field(args, "paths").isSome:
     let arr = field(args, "paths").get
     if arr.kind != JArray:
-      raise newException(ScultaError, "ERR: 'paths' must be an array of non-empty strings")
+      raise newException(DrawingbadgerError, "ERR: 'paths' must be an array of non-empty strings")
     for item in arr.items:
       if item.kind != JString or isBigU64(item) or item.getStr().strip.len == 0:
-        raise newException(ScultaError, "ERR: every entry in 'paths' must be a non-empty string")
+        raise newException(DrawingbadgerError, "ERR: every entry in 'paths' must be a non-empty string")
       let trimmed = item.getStr().strip
       if trimmed notin result:
         result.add trimmed
   if result.len == 0:
-    raise newException(ScultaError, "ERR: missing 'path' or non-empty 'paths'")
+    raise newException(DrawingbadgerError, "ERR: missing 'path' or non-empty 'paths'")
 
 proc checkOutPaths(roots: seq[string], paths: seq[string]) =
   for p in paths:
     try:
       checkInsideRoots(roots, p, "output path")
-    except ScultaError as e:
-      raise newException(ScultaError, "ERR: " & e.msg)
+    except DrawingbadgerError as e:
+      raise newException(DrawingbadgerError, "ERR: " & e.msg)
 
 # ---------------------------------------------------------------------------
 # Export
@@ -447,15 +447,15 @@ proc resolveChosen(scene: coreScene.Scene, part: Option[string]): Option[string]
   if part.isSome:
     try:
       discard coreScene.getPart(scene, part.get)
-    except ScultaError as e:
-      raise newException(ScultaError, "ERR: " & e.msg)
+    except DrawingbadgerError as e:
+      raise newException(DrawingbadgerError, "ERR: " & e.msg)
     return part
   let last = coreScene.lastPartName(scene)
   if last.isSome:
     return last
   if coreScene.totalInstanceCount(scene) > 0:
     return none(string)
-  raise newException(ScultaError, "ERR: scene has no parts to export")
+  raise newException(DrawingbadgerError, "ERR: scene has no parts to export")
 
 ## Rust `io::Error` Display text (`<strerror> (os error N)`) for the
 ## create/write failures reachable from export paths. Nim's IO errors lose
@@ -530,13 +530,13 @@ proc coreWriteErrText(p: string, fallback: string): string =
 ## stay bare, `OpFailed` gains an `operation failed:` prefix. Core errors
 ## may already carry that prefix (its `OpFailed` Display form), so wrapping
 ## is idempotent - the reference prints it exactly once.
-proc wrapExportError(msg: string): ref ScultaError =
+proc wrapExportError(msg: string): ref DrawingbadgerError =
   if msg.startsWith("unknown part") or msg == "scene has no parts to export":
-    newException(ScultaError, "ERR: " & msg)
+    newException(DrawingbadgerError, "ERR: " & msg)
   elif msg.startsWith("operation failed: "):
-    newException(ScultaError, "ERR: " & msg)
+    newException(DrawingbadgerError, "ERR: " & msg)
   else:
-    newException(ScultaError, "ERR: operation failed: " & msg)
+    newException(DrawingbadgerError, "ERR: operation failed: " & msg)
 
 proc elapsedMsSince(t0: float): string =
   formatFloat((epochTime() - t0) * 1000.0, ffDecimal, 2) & "ms]"
@@ -554,7 +554,7 @@ proc exportSinglePath(
     try:
       createDir(parent)
     except CatchableError as e:
-      raise newException(ScultaError, "ERR: " & rustDirCreateText(parent, e.msg))
+      raise newException(DrawingbadgerError, "ERR: " & rustDirCreateText(parent, e.msg))
   let ext = extOf(p)
   let core = s.toCoreScene()
 
@@ -564,12 +564,12 @@ proc exportSinglePath(
       var bytes: seq[byte] = @[]
       try:
         bytes = coreScene.renderPreviewSceneViewBytes(core, size, view)
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise wrapExportError(e.msg)
       try:
         writeFile(p, bytesToString(bytes))
       except IOError as e:
-        raise newException(ScultaError,
+        raise newException(DrawingbadgerError,
           "ERR: operation failed: " & rustIoText(p, e.msg))
       s.markRendered()
       let (w, h) = pngDimensions(bytes).get((uint32(size), uint32(size)))
@@ -583,12 +583,12 @@ proc exportSinglePath(
       var svg: string
       try:
         svg = coreScene.exportBlueprintSvgSceneString(core)
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise wrapExportError(e.msg)
       try:
         writeFile(p, svg.replace("\\\"", "\""))
       except IOError as e:
-        raise newException(ScultaError,
+        raise newException(DrawingbadgerError,
           "ERR: operation failed: create " & p & ": " & rustIoText(p, e.msg))
       s.markExported()
       return (
@@ -597,7 +597,7 @@ proc exportSinglePath(
         png: none(seq[byte]),
       )
     if ext notin SceneExportExts:
-      raise newException(ScultaError, "ERR: " & unsupportedExtMsg(ext, true))
+      raise newException(DrawingbadgerError, "ERR: " & unsupportedExtMsg(ext, true))
     try:
       let byteLen = coreScene.exportScenePath(core, p)
       s.markExported()
@@ -606,10 +606,10 @@ proc exportSinglePath(
           " bytes, parts=" & $coreScene.partNames(core).len & ")",
         png: none(seq[byte]),
       )
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise wrapExportError(e.msg)
     except IOError as e:
-      raise newException(ScultaError,
+      raise newException(DrawingbadgerError,
         "ERR: operation failed: " & rustIoText(p, e.msg))
 
   # Single-part paths resolve the part (or last-modified part) before the
@@ -621,12 +621,12 @@ proc exportSinglePath(
     var bytes: seq[byte] = @[]
     try:
       bytes = coreScene.renderPreviewViewBytes(core, chosen, size, view)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise wrapExportError(e.msg)
     try:
       writeFile(p, bytesToString(bytes))
     except IOError as e:
-      raise newException(ScultaError,
+      raise newException(DrawingbadgerError,
         "ERR: operation failed: " & rustIoText(p, e.msg))
     s.markRendered()
     let (w, h) = pngDimensions(bytes).get((uint32(size), uint32(size)))
@@ -639,11 +639,11 @@ proc exportSinglePath(
     let t0 = epochTime()
     try:
       let m = coreScene.mergedMesh(core, chosen)
-      writeBlueprintSvgSanitized(m, chosen.orDefault("sculta_part"), p, core.unit)
-    except ScultaError as e:
+      writeBlueprintSvgSanitized(m, chosen.orDefault("drawingbadger_part"), p, core.unit)
+    except DrawingbadgerError as e:
       raise wrapExportError(e.msg)
     except IOError as e:
-      raise newException(ScultaError,
+      raise newException(DrawingbadgerError,
         "ERR: operation failed: create " & p & ": " & rustIoText(p, e.msg))
     s.markExported()
     return (
@@ -651,7 +651,7 @@ proc exportSinglePath(
       png: none(seq[byte]),
     )
   if ext notin SingleExportExts:
-    raise newException(ScultaError, "ERR: " & unsupportedExtMsg(ext, false))
+    raise newException(DrawingbadgerError, "ERR: " & unsupportedExtMsg(ext, false))
   var inv: MeshInvariants
   try:
     if ext == "blend":
@@ -660,10 +660,10 @@ proc exportSinglePath(
       inv = if chosen.isSome: coreScene.getInvariants(core, chosen.get) else: compute(m)
     else:
       inv = coreScene.exportPart(core, p, chosen)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     raise wrapExportError(e.msg)
   except IOError as e:
-    raise newException(ScultaError,
+    raise newException(DrawingbadgerError,
       "ERR: operation failed: " & coreWriteErrText(p, e.msg))
   s.markExported()
   (
@@ -705,7 +705,7 @@ proc handleEval(s: var Session, args: JsonNode): ToolResult =
   try:
     outPaths = collectEvalOutPaths(args)
     checkOutPaths(s.roots, outPaths)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     return toolErr(e.msg)
 
   let strict = boolArg(args, "strict", true)
@@ -720,7 +720,7 @@ proc handleEval(s: var Session, args: JsonNode): ToolResult =
   let t0 = epochTime()
   try:
     evalScript(s.scene, dkPipe, code.get)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     return toolErr("ERR: " & e.msg)
   except CatchableError as e:
     return toolErr("ERR: " & e.msg)
@@ -758,7 +758,7 @@ proc handleEval(s: var Session, args: JsonNode): ToolResult =
         lines.add "\n" & msg
         if maybePng.isSome:
           pngs.add maybePng.get
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         let detail = if e.msg.startsWith("ERR: "): e.msg[5..^1] else: e.msg
         lines.add "\nERR: export '" & p & "' failed after eval succeeded (scene at r" &
           $s.scene.revision & "): " & detail
@@ -828,14 +828,14 @@ proc handleTx(s: var Session, args: JsonNode): ToolResult =
         let latest = s.scene.latestCheckpointTag()
         if latest.isNone:
           raise newException(
-            ScultaError,
+            DrawingbadgerError,
             "no checkpoints saved (save one with tx checkpoint, or use undo)")
         s.scene.rollback(latest.get)
         rolledTag = latest.get
       s.instanceProtos.clear()
       toolOk("OK rolled back to '" & rolledTag & "'\n" &
         s.observeWithSync(none(OrderedTable[string, MeshInvariants]), 0.0))
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       toolErr("ERR: " & e.msg)
   of "undo":
     try:
@@ -843,7 +843,7 @@ proc handleTx(s: var Session, args: JsonNode): ToolResult =
       s.instanceProtos.clear()
       toolOk("OK undo\n" &
         s.observeWithSync(none(OrderedTable[string, MeshInvariants]), 0.0))
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       toolErr("ERR: " & e.msg)
   of "reset":
     # A fresh scene keeps the --root limit and the fs-import switch.
@@ -868,7 +868,7 @@ proc handleExport(s: var Session, args: JsonNode): ToolResult =
   try:
     paths = collectExportPaths(args)
     checkOutPaths(s.roots, paths)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     return toolErr(e.msg)
   let part = trimmedPartArg(args, "part")
   let isScene = boolArg(args, "scene", false)
@@ -882,7 +882,7 @@ proc handleExport(s: var Session, args: JsonNode): ToolResult =
       messages.add msg
       if maybePng.isSome:
         pngs.add maybePng.get
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       return toolErr(e.msg)
   let note = multiPartSingleExportNote(s, part, isScene)
   if note.isSome:

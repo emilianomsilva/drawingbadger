@@ -1,7 +1,7 @@
 ## Structural/geometric scene deduplication, glTF TRS recovery, and a tiny
 ## quantized (`int4`) export-packaging decision model.
 ##
-## Port of `sculta-core/src/instancing.rs`.
+## Port of `drawingbadger-core/src/instancing.rs`.
 
 import std/[math, options, tables]
 import ./[mesh, vecmath]
@@ -136,7 +136,7 @@ func quatToMat3*(q: array[4, float]): array[3, array[3, float]] =
     [xz - wy, yz + wx, 1.0 - (xx + yy)],
   ]
 
-## Construct from Sculta's exact Euler XYZ degrees, scale, and translation:
+## Construct from Drawingbadger's exact Euler XYZ degrees, scale, and translation:
 ## applies scale -> Euler XYZ rotation -> translation (`p' = R * (s * p) + t`).
 func fromTranslationRotDegScale*(t, rotDeg, scale: Vec3): Trs =
   let r = eulerXyzDegMatrix(rotDeg.x, rotDeg.y, rotDeg.z)

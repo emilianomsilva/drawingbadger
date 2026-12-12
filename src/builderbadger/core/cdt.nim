@@ -1,7 +1,7 @@
 ## Small constrained Delaunay triangulation of one triangle with interior
 ## points and segments, used by the boolean split step.
 ##
-## Port of `sculta-core/src/cdt.rs`. Every routine reports failure instead of
+## Port of `drawingbadger-core/src/cdt.rs`. Every routine reports failure instead of
 ## guessing: the caller falls back to the plane splitter.
 
 import std/[deques, math, options]

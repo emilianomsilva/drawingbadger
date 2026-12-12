@@ -1,21 +1,21 @@
-## Opt-in JSON-RPC 2.0 stdio MCP server for `sculta-print`.
+## Opt-in JSON-RPC 2.0 stdio MCP server for `drawingbadger-print`.
 ##
-## Port of `sculta-print/src/mcp.rs`: four tools (`print_check`,
+## Port of `drawingbadger-print/src/mcp.rs`: four tools (`print_check`,
 ## `print_prep`, `print_export`, `print_profiles`) over newline-delimited
 ## JSON-RPC. Framing here is line-based exactly like the Rust server (no
 ## Content-Length headers); parsing/rendering reuse `mcp/jsoncodec` for
 ## serde_json-compatible numbers, big-u64 ids, and sorted-key output.
 ##
 ## Exposure (Rust parity): the print MCP surface is a mode of its own
-## binary, NOT part of the shared `sculta-mcp` server. In the reference,
-## `crates/sculta-print/Cargo.toml:7-9` declares `[[bin]] sculta-print`
-## and `crates/sculta-print/src/main.rs:793-799` dispatches the first-arg
+## binary, NOT part of the shared `drawingbadger-mcp` server. In the reference,
+## `crates/drawingbadger-print/Cargo.toml:7-9` declares `[[bin]] drawingbadger-print`
+## and `crates/drawingbadger-print/src/main.rs:793-799` dispatches the first-arg
 ## `"--mcp"` branch to `mcp::run_mcp_stdio_with_roots`
-## (`crates/sculta-print/src/mcp.rs:555`). The `sculta-mcp` crate serves
-## only `eval`/`inspect`/`tx`/`export` (`crates/sculta-mcp/src/main.rs:85`
+## (`crates/drawingbadger-print/src/mcp.rs:555`). The `drawingbadger-mcp` crate serves
+## only `eval`/`inspect`/`tx`/`export` (`crates/drawingbadger-mcp/src/main.rs:85`
 ## `tools_schema`) and contains no `print_*` tools, so these tools must
 ## not be wired into `src/builderbadger/mcp/` — doing so would break that
-## server's byte-identical 4-tool parity. `src/sculta_print.nim:586-595`
+## server's byte-identical 4-tool parity. `src/drawingbadger_print.nim:586-595`
 ## mirrors the Rust `--mcp` branch exactly.
 
 import std/[algorithm, json, options, os, strutils, tables]
@@ -24,7 +24,7 @@ import ../core/[errors, fs_roots, vecmath]
 import ../mcp/jsoncodec
 import ./[dfm, errors, export_3mf, lib, orient, profiles, units]
 
-const PrintVersion* = "0.4.2"
+const PrintVersion* = "0.1.0"
 
 type
   McpToolError* = object of CatchableError
@@ -36,7 +36,7 @@ proc toolsListJson*(): JsonNode =
   %*[
     {
       "name": "print_check",
-      "description": "Audit 3D printability (9 DFM checks) on .sculta/.stl/.obj/.glb or Sculta-Pipe script; optional heatmap PNG.",
+      "description": "Audit 3D printability (9 DFM checks) on .drawingbadger/.stl/.obj/.glb or Drawingbadger-Pipe script; optional heatmap PNG.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -297,7 +297,7 @@ proc checkOutPaths(roots: seq[string], paths: seq[Option[string]]) =
     if p.isSome:
       try:
         checkInsideRoots(roots, p.get, "output path")
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         toolFail(e.msg)
 
 func rustIoReasonText(code: int): string =
@@ -503,7 +503,7 @@ proc handleToolCallJsonRpc*(
 ): string =
   ## Tool dispatch returning the result text or an `ERR: ...` string.
   ## Only reached from this crate's own `--mcp` stdio loop; the shared
-  ## `sculta-mcp` server does not serve `print_*` tools (see header).
+  ## `drawingbadger-mcp` server does not serve `print_*` tools (see header).
   try:
     handleToolCallRaw(name, args, roots)
   except McpToolError as e:
@@ -542,7 +542,7 @@ proc handleJsonRpcValueWithRoots*(
         "protocolVersion": "2024-11-05",
         "capabilities": {"tools": {}},
         "serverInfo": {
-          "name": "sculta-print-mcp",
+          "name": "drawingbadger-print-mcp",
           "version": PrintVersion,
         },
       },

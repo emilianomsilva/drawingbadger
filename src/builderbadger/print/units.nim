@@ -1,6 +1,6 @@
 ## Deterministic meters-to-millimeters unit detection and scaling bridge.
 ##
-## Port of `sculta-print/src/units.rs`.
+## Port of `drawingbadger-print/src/units.rs`.
 ##
 ## The Nim port keeps a scene as an ordered list of placed parts
 ## (`PrintPart`: name + world mesh + optional group), which is exactly the
@@ -123,14 +123,14 @@ proc resolveInputUnit*(
 proc resolveUnitScale*(
     mode: UnitMode,
     explicitScale: Option[float],
-    isScultaSource: bool,
+    isDrawingbadgerSource: bool,
     aabb: Aabb,
 ): UnitScale {.raises: [InvalidUnitError, InvalidMeshError].} =
   ## Port of `resolve_unit_scale`.
   var scale = resolveInputUnit(
     mode, explicitScale,
-    if isScultaSource: some(Unit.Meter) else: none(Unit), aabb)
-  if isScultaSource and mode == umAuto and explicitScale.isNone:
+    if isDrawingbadgerSource: some(Unit.Meter) else: none(Unit), aabb)
+  if isDrawingbadgerSource and mode == umAuto and explicitScale.isNone:
     scale.inferred = true
   scale
 

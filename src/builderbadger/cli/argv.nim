@@ -1,6 +1,6 @@
-## Command-line parsing for the `sculta` CLI.
+## Command-line parsing for the `drawingbadger` CLI.
 ##
-## Port of the argument handling in `sculta-cli/src/main.rs`: every flag,
+## Port of the argument handling in `drawingbadger-cli/src/main.rs`: every flag,
 ## value, error message and exit-code decision lives here so the entry point
 ## stays a thin driver. Usage errors raise `CliError`; the driver prints
 ## `ERR: <message>` and exits with code 2.
@@ -50,14 +50,14 @@ type
     smoothDeg*: Option[float]
     inFile*: Option[string]
 
-  ## Options for `sculta inspect`.
+  ## Options for `drawingbadger inspect`.
   InspectOptions* = object
     unit*: Unit
     asJson*: bool
     yup*: Option[bool]
     meshFile*: Option[string]
 
-  ## Options for `sculta spec`.
+  ## Options for `drawingbadger spec`.
   SpecOptions* = object
     dialect*: Dialect
     gbnf*: bool
@@ -79,7 +79,7 @@ func classifyCommand*(args: seq[string]): Command =
   of "render": cmdRender
   of "draw": cmdDraw
   else:
-    usageError("unknown subcommand '" & args[0] & "'. Run `sculta --help`.")
+    usageError("unknown subcommand '" & args[0] & "'. Run `drawingbadger --help`.")
 
 ## Rust `str::parse::<usize>()`: optional `+`, decimal digits only, no sign.
 ## Values above the Nim `int` range saturate (the renderer clamps to 2048).
@@ -190,7 +190,7 @@ proc parseCommon*(args: seq[string], command: Command): CommonOptions =
         result.cameraPath = some(args[i + 1])
         i += 2
       else:
-        usageError("unknown flag '" & arg & "'. Run `sculta --help`.")
+        usageError("unknown flag '" & arg & "'. Run `drawingbadger --help`.")
     of "--size":
       presetOption = true
       if i + 1 >= args.len:
@@ -267,7 +267,7 @@ proc parseCommon*(args: seq[string], command: Command): CommonOptions =
       i += 2
     else:
       if arg.len > 0 and arg[0] == '-' and arg != "-":
-        usageError("unknown flag '" & arg & "'. Run `sculta --help`.")
+        usageError("unknown flag '" & arg & "'. Run `drawingbadger --help`.")
       if result.inFile.isSome:
         usageError(
           "unexpected extra input file '" & arg &
@@ -277,11 +277,11 @@ proc parseCommon*(args: seq[string], command: Command): CommonOptions =
       inc i
 
   if isRenderCmd and result.renderPath.isNone:
-    usageError("`sculta render` requires `--out preview.png`")
+    usageError("`drawingbadger render` requires `--out preview.png`")
   if presetOption and result.cameraPath.isSome:
     usageError("--camera supplies both view and image dimensions")
   if isDrawCmd and result.drawPath.isNone:
-    usageError("`sculta draw` requires `--out blueprint.svg`")
+    usageError("`drawingbadger draw` requires `--out blueprint.svg`")
   if result.renderPath.isSome:
     requireExtension(
       if isRenderCmd: "--out" else: "--render", result.renderPath.get, "png"
@@ -291,7 +291,7 @@ proc parseCommon*(args: seq[string], command: Command): CommonOptions =
       if isDrawCmd: "--out" else: "--draw", result.drawPath.get, "svg"
     )
 
-## Parse the flags of `sculta inspect`.
+## Parse the flags of `drawingbadger inspect`.
 proc parseInspect*(args: seq[string]): InspectOptions =
   result.unit = DefaultUnit
   var i = 1
@@ -315,16 +315,16 @@ proc parseInspect*(args: seq[string]): InspectOptions =
     else:
       if arg.len > 0 and arg[0] == '-':
         usageError(
-          "unknown flag '" & arg & "' for `sculta inspect`. Run `sculta --help`."
+          "unknown flag '" & arg & "' for `drawingbadger inspect`. Run `drawingbadger --help`."
         )
       if result.meshFile.isSome:
-        usageError("unexpected extra argument '" & arg & "' for `sculta inspect`")
+        usageError("unexpected extra argument '" & arg & "' for `drawingbadger inspect`")
       result.meshFile = some(arg)
       inc i
   if result.meshFile.isNone:
-    usageError("`sculta inspect` requires a mesh file (.glb, .obj, or .stl)")
+    usageError("`drawingbadger inspect` requires a mesh file (.glb, .obj, or .stl)")
 
-## Parse the flags of `sculta spec`.
+## Parse the flags of `drawingbadger spec`.
 proc parseSpec*(args: seq[string]): SpecOptions =
   result.dialect = dkPipe
   var i = 1
@@ -346,10 +346,10 @@ proc parseSpec*(args: seq[string]): SpecOptions =
       inc i
     else:
       if arg.len > 0 and arg[0] == '-':
-        usageError("unknown flag '" & arg & "' for `sculta spec`. Run `sculta --help`.")
+        usageError("unknown flag '" & arg & "' for `drawingbadger spec`. Run `drawingbadger --help`.")
       if result.topic.isSome:
         usageError(
-          "unexpected argument '" & arg & "' for `sculta spec`. Run `sculta --help`."
+          "unexpected argument '" & arg & "' for `drawingbadger spec`. Run `drawingbadger --help`."
         )
       result.topic = some(arg)
       inc i

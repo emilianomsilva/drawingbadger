@@ -1,5 +1,5 @@
 ## HTTP/1.1 wire layer: limited line reader, response writer, and the
-## connection deadline bookkeeping from `crates/sculta-server/src/main.rs`.
+## connection deadline bookkeeping from `crates/drawingbadger-server/src/main.rs`.
 ##
 ## The reference wraps the socket in a `BufReader` and reads lines with a
 ## byte cap, strict UTF-8 validation, and per-fill socket timeouts.

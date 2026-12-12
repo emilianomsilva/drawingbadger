@@ -2,7 +2,7 @@
 ## semantic selectors: extrude, inset, bevel, Catmull-Clark subdivision,
 ## shell/hollow, mirror, linear/radial arrays, and vertex colors.
 ##
-## Port of `sculta-core/src/ops.rs`.
+## Port of `drawingbadger-core/src/ops.rs`.
 
 import std/[algorithm, math, options, sequtils, sets, strutils, tables]
 import ./[analytic, boolean, curves, deform, errors, invariants, mesh, primitives, selector, vecmath]
@@ -390,7 +390,7 @@ proc extrudeInwardPocket(
   let toolVol = tool.signedVolume
   if not toolVol.isFinite or abs(toolVol) < 1e-300:
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "extrude: distance " & rustFloat(dist) &
         " sweeps no volume (selected faces are parallel to the extrusion direction)")
   if toolVol < 0.0:
@@ -398,7 +398,7 @@ proc extrudeInwardPocket(
   var outp = booleanOp(m, tool, boDifference, some("extrude"), opId)
   if outp.faces.len == 0:
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "extrude: inward distance " & rustFloat(dist) &
         " pushes the selected faces through the whole part (nothing would remain)")
   let dir = offset.normalized
@@ -417,7 +417,7 @@ proc extrudeFaces*(
   sortedSelected.sort()
   sortedSelected = sortedSelected.deduplicate(isSorted = true)
   if sortedSelected.len == 0:
-    raise newException(ScultaError, "extrude: face selector matched 0 faces")
+    raise newException(DrawingbadgerError, "extrude: face selector matched 0 faces")
   let selected = toSet(sortedSelected)
   var avgNormal: Vec3
   if dir.isSome:
@@ -428,10 +428,10 @@ proc extrudeFaces*(
       s = s + m.faceNormal(fi)
     avgNormal = s.normalized
   if avgNormal.lenSq < 1e-12:
-    raise newException(ScultaError, "extrude: selected faces have zero average normal")
+    raise newException(DrawingbadgerError, "extrude: selected faces have zero average normal")
   let offset = avgNormal * dist
   if not offset.isFinite:
-    raise newException(ScultaError, "extrude: distance must be finite (got " & rustFloat(dist) & ")")
+    raise newException(DrawingbadgerError, "extrude: distance must be finite (got " & rustFloat(dist) & ")")
 
   # Inward extrusion is a pocket: subtract the swept prism instead.
   var ownNormal = Vec3Zero
@@ -497,12 +497,12 @@ proc insetFaces*(
 ): PolyMesh =
   let selected = sel.select(m)
   if selected.len == 0:
-    raise newException(ScultaError, "inset: face selector matched 0 faces")
+    raise newException(DrawingbadgerError, "inset: face selector matched 0 faces")
   if not amount.isFinite or amount <= 0.0:
     raise newException(
-      ScultaError, "inset: amount must be a finite distance > 0 (got " & rustFloat(amount) & ")")
+      DrawingbadgerError, "inset: amount must be a finite distance > 0 (got " & rustFloat(amount) & ")")
   if not depth.isFinite:
-    raise newException(ScultaError, "inset: depth must be finite (got " & rustFloat(depth) & ")")
+    raise newException(DrawingbadgerError, "inset: depth must be finite (got " & rustFloat(depth) & ")")
   let selSet = toSet(selected)
   var outp = newPolyMesh()
   outp.verts = m.verts
@@ -527,7 +527,7 @@ proc insetFaces*(
       let l = e.len
       if n < 3 or not l.isFinite or l < 1e-12 or nrm.lenSq < 0.5:
         raise newException(
-          ScultaError,
+          DrawingbadgerError,
           "inset: face " & $fi & " is degenerate (zero-length edge or zero area)")
       edgeDir.add(e / l)
       edgeLen.add(l)
@@ -539,7 +539,7 @@ proc insetFaces*(
       let denom = 1.0 + nPrev.dot(nNext)
       if denom < 1e-6:
         raise newException(
-          ScultaError,
+          DrawingbadgerError,
           "inset: face " & $fi &
             " has a corner that folds back on itself; it cannot be offset")
       corner.add((nPrev + nNext) / denom)
@@ -551,7 +551,7 @@ proc insetFaces*(
         maxAmount = fmin(maxAmount, edgeLen[i] / -rate)
     if amount >= maxAmount * (1.0 - 1e-9):
       raise newException(
-        ScultaError,
+        DrawingbadgerError,
         "inset: amount " & rustFloat(amount) & " does not fit face " & $fi &
           " (a uniform border on it must be narrower than " &
           formatFloat(maxAmount, ffDecimal, 6) & ")")
@@ -765,20 +765,20 @@ proc catmullClarkStep(m: PolyMesh, creaseCos: Option[float], opId: uint32): Poly
 ## Hollow a closed solid with wall thickness `t`, optionally opening the top.
 proc shellSolid*(m: PolyMesh, thickness: float, openTop: bool, opId: uint32): PolyMesh =
   if not thickness.isFinite or thickness <= 1e-9:
-    raise newException(ScultaError, "shell thickness must be positive")
+    raise newException(DrawingbadgerError, "shell thickness must be positive")
   let bb = m.aabb()
   let sz = bb.size
   let sx = (sz.x - 2.0 * thickness) / fmax(sz.x, 1e-9)
   let sy = (sz.y - 2.0 * thickness) / fmax(sz.y, 1e-9)
   if sx <= 0.01 or sy <= 0.01:
-    raise newException(ScultaError, "shell thickness exceeds part dimensions")
+    raise newException(DrawingbadgerError, "shell thickness exceeds part dimensions")
   if openTop:
     if thickness >= sz.z * 0.99:
-      raise newException(ScultaError, "shell thickness exceeds part height")
+      raise newException(DrawingbadgerError, "shell thickness exceeds part height")
   else:
     let szS = (sz.z - 2.0 * thickness) / fmax(sz.z, 1e-9)
     if szS <= 0.01:
-      raise newException(ScultaError, "shell thickness exceeds part height")
+      raise newException(DrawingbadgerError, "shell thickness exceeds part height")
 
   let fp = extractZPrismFootprint(m)
   if fp.isSome:
@@ -789,16 +789,16 @@ proc shellSolid*(m: PolyMesh, thickness: float, openTop: bool, opId: uint32): Po
     let holes = foot.holes
     let innerOuterOpt = offsetPolygon2d(outer, thickness)
     if innerOuterOpt.isNone:
-      raise newException(ScultaError, "shell thickness exceeds wall or notch width")
+      raise newException(DrawingbadgerError, "shell thickness exceeds wall or notch width")
     let innerOuter = innerOuterOpt.get
     var innerHoles: seq[seq[(float, float)]] = @[]
     for hole in holes:
       let ihOpt = offsetPolygon2d(hole, thickness)
       if ihOpt.isNone:
-        raise newException(ScultaError, "shell thickness exceeds hole offset clearance")
+        raise newException(DrawingbadgerError, "shell thickness exceeds hole offset clearance")
       let ih = ihOpt.get
       if not loopsDisjointAndContained(innerOuter, ih):
-        raise newException(ScultaError, "shell thickness exceeds wall clearance around hole")
+        raise newException(DrawingbadgerError, "shell thickness exceeds wall clearance around hole")
       for prev in innerHoles:
         var overlap = false
         for p in prev:
@@ -822,7 +822,7 @@ proc shellSolid*(m: PolyMesh, thickness: float, openTop: bool, opId: uint32): Po
               break
         if overlap:
           raise newException(
-            ScultaError, "shell thickness exceeds clearance between adjacent holes")
+            DrawingbadgerError, "shell thickness exceeds clearance between adjacent holes")
       innerHoles.add(ih)
     let zFloor = z0 + thickness
     let zTopExt =
@@ -910,7 +910,7 @@ proc mirrorMesh*(m: PolyMesh, axis: char, unionWithOrig: bool, opId: uint32): Po
   of 'y': mm.scale(vec3(1.0, -1.0, 1.0))
   of 'z': mm.scale(vec3(1.0, 1.0, -1.0))
   else:
-    raise newException(ScultaError, "invalid mirror axis '" & $axis & "' (use x, y, z)")
+    raise newException(DrawingbadgerError, "invalid mirror axis '" & $axis & "' (use x, y, z)")
   if unionWithOrig:
     booleanOp(m, mm, boUnion, some("mirror"), opId)
   else:
@@ -934,12 +934,12 @@ proc arrayLinearBounded*(
     opId: uint32,
 ): PolyMesh =
   if count == 0:
-    raise newException(ScultaError, "array count must be >= 1")
+    raise newException(DrawingbadgerError, "array count must be >= 1")
   const
     MaxTotal = 256
     MaxCsgUnions = 64
   if count > MaxTotal:
-    raise newException(ScultaError, "array count " & $count & " exceeds limit (" & $MaxTotal & ")")
+    raise newException(DrawingbadgerError, "array count " & $count & " exceeds limit (" & $MaxTotal & ")")
   var acc = m
   var instBbs: seq[Aabb] = @[m.aabb()]
   var csgUnions = 0
@@ -956,20 +956,20 @@ proc arrayLinearBounded*(
       inc csgUnions
       if csgUnions > MaxCsgUnions:
         raise newException(
-          ScultaError,
+          DrawingbadgerError,
           "overlapping array CSG unions exceed limit (" & $MaxCsgUnions &
             "); separate instances or reduce count")
       acc = booleanOp(acc, inst, boUnion, none(string), opId)
       if maxFaces > 0 and acc.faces.len > maxFaces:
         raise newException(
-          ScultaError,
+          DrawingbadgerError,
           "array union exceeded face limit (" & $acc.faces.len & " > " & $maxFaces &
             "); reduce count or simplify input")
     else:
       acc.appendMesh(inst)
       if maxFaces > 0 and acc.faces.len > maxFaces:
         raise newException(
-          ScultaError,
+          DrawingbadgerError,
           "array exceeded face limit (" & $acc.faces.len & " > " & $maxFaces &
             "); reduce count or simplify input")
     instBbs.add(ibb)
@@ -996,19 +996,19 @@ proc arrayRadialExBounded*(
     opId: uint32,
 ): PolyMesh =
   if count == 0:
-    raise newException(ScultaError, "radial array count must be >= 1")
+    raise newException(DrawingbadgerError, "radial array count must be >= 1")
   if not radius.isFinite:
-    raise newException(ScultaError, "radial array radius must be finite")
+    raise newException(DrawingbadgerError, "radial array radius must be finite")
   let ax = axis.toLowerAscii
   if ax notin {'x', 'y', 'z'}:
     raise newException(
-      ScultaError, "invalid radial array axis '" & $axis & "' (use x, y, or z)")
+      DrawingbadgerError, "invalid radial array axis '" & $axis & "' (use x, y, or z)")
   const
     MaxTotal = 256
     MaxCsgUnions = 64
   if count > MaxTotal:
     raise newException(
-      ScultaError, "radial array count " & $count & " exceeds limit (" & $MaxTotal & ")")
+      DrawingbadgerError, "radial array count " & $count & " exceeds limit (" & $MaxTotal & ")")
   var base = m
   if abs(radius) > 1e-12:
     let offset =
@@ -1037,20 +1037,20 @@ proc arrayRadialExBounded*(
       inc csgUnions
       if csgUnions > MaxCsgUnions:
         raise newException(
-          ScultaError,
+          DrawingbadgerError,
           "overlapping radial array CSG unions exceed limit (" & $MaxCsgUnions &
             "); increase r or reduce count")
       acc = booleanOp(acc, inst, boUnion, none(string), opId)
       if maxFaces > 0 and acc.faces.len > maxFaces:
         raise newException(
-          ScultaError,
+          DrawingbadgerError,
           "radial array union exceeded face limit (" & $acc.faces.len & " > " & $maxFaces &
             "); reduce count or simplify input")
     else:
       acc.appendMesh(inst)
       if maxFaces > 0 and acc.faces.len > maxFaces:
         raise newException(
-          ScultaError,
+          DrawingbadgerError,
           "radial array exceeded face limit (" & $acc.faces.len & " > " & $maxFaces &
             "); reduce count or simplify input")
     instBbs.add(ibb)
@@ -1161,10 +1161,10 @@ proc decimateMesh*(
     m: PolyMesh, targetRatio: float, targetFaces: Option[int], opId: uint32,
 ): PolyMesh =
   if m.faces.len == 0 or m.verts.len == 0:
-    raise newException(ScultaError, "decimate: empty mesh")
+    raise newException(DrawingbadgerError, "decimate: empty mesh")
   if not targetRatio.isFinite or targetRatio <= 0.0:
     raise newException(
-      ScultaError, "decimate: ratio must be finite and > 0 (got " & rustFloat(targetRatio) & ")")
+      DrawingbadgerError, "decimate: ratio must be finite and > 0 (got " & rustFloat(targetRatio) & ")")
   let ratio = clamp(targetRatio, 0.05, 1.0)
   # Triangulate into working mesh.
   var verts = m.verts
@@ -1482,16 +1482,16 @@ func defaultVColorParams*(): VColorParams =
 proc opVcolor*(m: PolyMesh, params: VColorParams): PolyMesh =
   if params.axis > 2:
     raise newException(
-      ScultaError, "vcolor: axis must be 0 (x), 1 (y), or 2 (z) (got " & $params.axis & ")")
+      DrawingbadgerError, "vcolor: axis must be 0 (x), 1 (y), or 2 (z) (got " & $params.axis & ")")
   if not params.ambient.isFinite or not (params.ambient >= 0.0 and params.ambient <= 1.0):
     raise newException(
-      ScultaError, "vcolor: ambient must be in [0, 1] (got " & $params.ambient & ")")
+      DrawingbadgerError, "vcolor: ambient must be in [0, 1] (got " & $params.ambient & ")")
   if not params.ao.isFinite or not (params.ao >= 0.0 and params.ao <= 1.0):
     raise newException(
-      ScultaError, "vcolor: ao must be in [0, 1] (got " & $params.ao & ")")
+      DrawingbadgerError, "vcolor: ao must be in [0, 1] (got " & $params.ao & ")")
   if params.steps == 1:
     raise newException(
-      ScultaError, "vcolor: steps must be 0 (smooth) or >= 2 (toon bands)")
+      DrawingbadgerError, "vcolor: steps must be 0 (smooth) or >= 2 (toon bands)")
 
   let doShade = params.sun.isSome or params.steps >= 2 or params.shadow.isSome
   var sunDir = Vec3Z
@@ -1501,7 +1501,7 @@ proc opVcolor*(m: PolyMesh, params: VColorParams): PolyMesh =
       else: vec3(0.4, -0.4, 0.8)
     if raw.lenSq <= 1e-12 or not raw.x.isFinite or not raw.y.isFinite or not raw.z.isFinite:
       raise newException(
-        ScultaError, "vcolor: sun direction must be a finite non-zero vector")
+        DrawingbadgerError, "vcolor: sun direction must be a finite non-zero vector")
     sunDir = raw.normalized
 
   var outp = m
@@ -1662,7 +1662,7 @@ proc bevelEdgesWithWarning*(
       if warning.isSome and "clamped to" in warning.get:
         room = " (there is almost no room between these edges)"
       raise newException(
-        ScultaError,
+        DrawingbadgerError,
         "bevel: width=" & rustFloat(width) & " would leave an open surface (" &
           $after.boundaryEdges & " boundary, " & $after.nonManifoldEdges &
           " non-manifold edges)" & room &
@@ -1680,7 +1680,7 @@ proc bevelEdgesWithWarning*(
               formatFloat(p.y, ffDecimal, 3) & ", " &
               formatFloat(p.z, ffDecimal, 3) & ")"
           raise newException(
-            ScultaError,
+            DrawingbadgerError,
             "bevel: width=" & rustFloat(width) & " folds faces through each other" & near &
               " (there is almost no room between these edges); use a smaller width, select fewer edges, or bevel before adding fine detail")
   (outp, warning)
@@ -1699,7 +1699,7 @@ proc bevelEdgesUnchecked(
   let width = widthIn
   let edges = sel.select(m)
   if edges.len == 0:
-    raise newException(ScultaError, "bevel: edge selector matched 0 edges")
+    raise newException(DrawingbadgerError, "bevel: edge selector matched 0 edges")
 
   let joinWarnings = proc(ws: seq[string]): Option[string] =
     if ws.len == 0: none(string)
@@ -2277,7 +2277,7 @@ proc tryBevelVerticalPrism(
       res = makeExtrude2d(roundedSimp, z0, z1, opId)
     else:
       res = makeExtrude2dWithHoles(roundedSimp, holes, z0, z1, opId)
-  except ScultaError:
+  except DrawingbadgerError:
     return none((PolyMesh, Option[float]))
   # Preserve exact analytic cylinders on filleted corners and inherited walls.
   filletCyls.add(collectZCylinderSurfaces(m))
@@ -2854,7 +2854,7 @@ proc bevelGeneralPolyhedron(
 
   if stripsEmitted == 0:
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "bevel: selected edges could not be beveled at this width (0 bevel strips emitted)")
 
   # 3. Emit vertex corner polygons at >= 3-selected-edge junctions.

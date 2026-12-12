@@ -48,7 +48,7 @@ suite "CLI render":
     try:
       renderPreview(boxParts(), path, 128, "bogus", false)
       check false
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       check e.msg.contains("unknown render view 'bogus'")
 
   test "empty scene":
@@ -56,7 +56,7 @@ suite "CLI render":
     try:
       renderPreview(empty, tmpPath("empty.png"), 128, "quad", false)
       check false
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       check e.msg == "scene has no parts to export"
 
   test "SVG blueprint":
@@ -82,7 +82,7 @@ suite "CLI render":
     drawBlueprint(parts, path, Unit.Millimeter, true)
     let svg = readFile(path)
     removeFile(path)
-    check svg.contains("PART: sculta_scene")
+    check svg.contains("PART: drawingbadger_scene")
     check svg.contains("SIZE: 3.500 x 3.000 x 4.000 mm")
 
   test "camera JSON frame":
@@ -116,7 +116,7 @@ suite "CLI render":
     try:
       renderCamera(boxParts(), camPath, tmpPath("badcam.png"), false)
       check false
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       check e.msg.contains("camera ")
     removeFile(camPath)
 
@@ -126,7 +126,7 @@ suite "CLI render":
     try:
       renderCamera(boxParts(), camPath, tmpPath("x.png"), false)
       check false
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       check e.msg.contains("missing field `target` at line 1 column 16")
     writeFile(
       camPath,
@@ -136,7 +136,7 @@ suite "CLI render":
     try:
       renderCamera(boxParts(), camPath, tmpPath("x.png"), false)
       check false
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       check e.msg.contains("invalid type: string \"wide\", expected usize at line 1 column 60")
     removeFile(camPath)
 
@@ -147,7 +147,7 @@ suite "CLI render":
       try:
         renderCamera(boxParts(), camPath, tmpPath("x.png"), false)
         check false
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         check e.msg.contains(fragment)
     expects("", "EOF while parsing a value at line 1 column 0")
     expects("not json", "expected ident at line 1 column 2")
@@ -182,7 +182,7 @@ suite "CLI render":
     try:
       renderCamera(boxParts(), camPath, tmpPath("x.png"), false)
       check false
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       check e.msg.contains(
         "invalid length 2, expected struct Camera with 7 elements")
     writeFile(
@@ -193,6 +193,6 @@ suite "CLI render":
     try:
       renderCamera(boxParts(), camPath, tmpPath("x.png"), false)
       check false
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       check e.msg.contains("supply one positive ortho_height or fov_y_degrees")
     removeFile(camPath)

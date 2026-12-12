@@ -1,6 +1,6 @@
 ## Minimal pure-Nim RFC 4648 base64 codec.
 ##
-## Port of `base64_decode` in `crates/sculta-server/src/main.rs` (plus the
+## Port of `base64_decode` in `crates/drawingbadger-server/src/main.rs` (plus the
 ## test-only encoder from its `#[cfg(test)]` module). The decoder is
 ## deliberately lenient like the reference: ASCII whitespace is skipped,
 ## decoding stops at the first `=`, URL-safe `-`/`_` are accepted, missing

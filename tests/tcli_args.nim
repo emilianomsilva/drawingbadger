@@ -11,7 +11,7 @@ proc parseErrorMsg(args: seq[string], command: Command = cmdEval): string =
     discard parseCommon(args, command)
   except CliError as e:
     return e.msg
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     return e.msg
   ""
 
@@ -40,7 +40,7 @@ suite "classifyCommand":
       discard classifyCommand(@["bogus"])
       check false
     except CliError as e:
-      check e.msg == "unknown subcommand 'bogus'. Run `sculta --help`."
+      check e.msg == "unknown subcommand 'bogus'. Run `drawingbadger --help`."
 
 suite "parseCommon":
   test "eval defaults":
@@ -68,7 +68,7 @@ suite "parseCommon":
         "--raw-box", "--contact-tolerance", "0.5", "--report-disjoint",
         "--pivot", "base", "--smooth", "35", "--out", "a.glb", "--render",
         "p.png", "--draw", "d.svg", "--size", "256", "--view", "iso",
-        "x.sculta",
+        "x.drawingbadger",
       ],
       cmdEval,
     )
@@ -90,7 +90,7 @@ suite "parseCommon":
     check o.drawPath == some("d.svg")
     check o.renderSize == 256
     check o.renderView == "iso"
-    check o.inFile == some("x.sculta")
+    check o.inFile == some("x.drawingbadger")
 
   test "out routes by command":
     check parseCommon(@["render", "--out", "p.png"], cmdRender).renderPath == some("p.png")
@@ -101,7 +101,7 @@ suite "parseCommon":
     check parseCommon(@["eval", "--smooth", "200"], cmdEval).smoothDeg == some(180.0)
 
   test "dialect aliases":
-    check parseCommon(@["eval", "--dialect", "SCULTA-PIPE"], cmdEval).dialect == dkPipe
+    check parseCommon(@["eval", "--dialect", "DRAWINGBADGER-PIPE"], cmdEval).dialect == dkPipe
     check parseCommon(@["eval", "--dialect", "b"], cmdEval).dialect == dkCompact
 
   test "missing values":
@@ -145,17 +145,17 @@ suite "parseCommon":
 
   test "unknown flags and extra inputs":
     check parseErrorMsg(@["eval", "--bogus"]) ==
-      "unknown flag '--bogus'. Run `sculta --help`."
-    check parseErrorMsg(@["eval", "a.sculta", "b.sculta"]) ==
-      "unexpected extra input file 'b.sculta' (only one script file is accepted)"
+      "unknown flag '--bogus'. Run `drawingbadger --help`."
+    check parseErrorMsg(@["eval", "a.drawingbadger", "b.drawingbadger"]) ==
+      "unexpected extra input file 'b.drawingbadger' (only one script file is accepted)"
     check parseErrorMsg(@["eval", "--camera", "c.json"]) ==
-      "unknown flag '--camera'. Run `sculta --help`."
+      "unknown flag '--camera'. Run `drawingbadger --help`."
 
   test "render and draw requirements":
     check parseErrorMsg(@["render"], cmdRender) ==
-      "`sculta render` requires `--out preview.png`"
+      "`drawingbadger render` requires `--out preview.png`"
     check parseErrorMsg(@["draw"], cmdDraw) ==
-      "`sculta draw` requires `--out blueprint.svg`"
+      "`drawingbadger draw` requires `--out blueprint.svg`"
     check parseErrorMsg(@["render", "--camera", "c.json", "--size", "8", "--out", "x.png"], cmdRender) ==
       "--camera supplies both view and image dimensions"
 
@@ -189,22 +189,22 @@ suite "parseInspect":
       discard parseInspect(@["inspect"])
       check false
     except CliError as e:
-      check e.msg == "`sculta inspect` requires a mesh file (.glb, .obj, or .stl)"
+      check e.msg == "`drawingbadger inspect` requires a mesh file (.glb, .obj, or .stl)"
     try:
       discard parseInspect(@["inspect", "--bogus"])
       check false
     except CliError as e:
-      check e.msg == "unknown flag '--bogus' for `sculta inspect`. Run `sculta --help`."
+      check e.msg == "unknown flag '--bogus' for `drawingbadger inspect`. Run `drawingbadger --help`."
     try:
       discard parseInspect(@["inspect", "-"])
       check false
     except CliError as e:
-      check e.msg == "unknown flag '-' for `sculta inspect`. Run `sculta --help`."
+      check e.msg == "unknown flag '-' for `drawingbadger inspect`. Run `drawingbadger --help`."
     try:
       discard parseInspect(@["inspect", "a.glb", "b.glb"])
       check false
     except CliError as e:
-      check e.msg == "unexpected extra argument 'b.glb' for `sculta inspect`"
+      check e.msg == "unexpected extra argument 'b.glb' for `drawingbadger inspect`"
 
 suite "parseSpec":
   test "defaults and values":
@@ -227,9 +227,9 @@ suite "parseSpec":
       discard parseSpec(@["spec", "--bogus"])
       check false
     except CliError as e:
-      check e.msg == "unknown flag '--bogus' for `sculta spec`. Run `sculta --help`."
+      check e.msg == "unknown flag '--bogus' for `drawingbadger spec`. Run `drawingbadger --help`."
     try:
       discard parseSpec(@["spec", "uv", "extra"])
       check false
     except CliError as e:
-      check e.msg == "unexpected argument 'extra' for `sculta spec`. Run `sculta --help`."
+      check e.msg == "unexpected argument 'extra' for `drawingbadger spec`. Run `drawingbadger --help`."

@@ -1,10 +1,10 @@
-## Script evaluation bridge: Sculta-Pipe -> `sculta_core.Scene`.
+## Script evaluation bridge: Drawingbadger-Pipe -> `drawingbadger_core.Scene`.
 ##
 ## The language layer evaluates into `LangScene`; the CAD surface works on the
 ## kernel `Scene`. This module evaluates a script in a fresh `LangScene` and
 ## copies the resulting named parts, instance sets, part groups, scalars,
 ## assets, unit and filesystem roots into a core `Scene`, mirroring
-## `sculta-cad`'s `eval_sculta_scene` (which evaluates directly into a core
+## `drawingbadger-cad`'s `eval_drawingbadger_scene` (which evaluates directly into a core
 ## `Scene`, preserving all of that state). Evaluation failures surface as
 ## `LangError`, matching Rust's `CadError::Lang` wrapping of the lang error.
 
@@ -14,8 +14,8 @@ import ../lang/[pipe, specs]
 import ../lang/scene as langScene
 import ./errors
 
-## Evaluate `script` (Sculta-Pipe dialect) into a new core scene.
-proc evalScultaScene*(
+## Evaluate `script` (Drawingbadger-Pipe dialect) into a new core scene.
+proc evalDrawingbadgerScene*(
     script: string,
     strictManifold: bool = false,
     roots: seq[string] = @[],
@@ -48,5 +48,5 @@ proc evalScultaScene*(
       result.insertAsset(name, bytes)
     result.exportSettings = export_opts.ExportSettings(
       pivot: ls.exportSettings.pivot, smoothDeg: ls.exportSettings.smoothDeg)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     raise newException(LangError, e.msg)

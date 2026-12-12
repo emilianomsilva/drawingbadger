@@ -1,7 +1,7 @@
 ## Subtractive / CNC machinability DFM auditor powered by exact
 ## `AnalyticSurface` tags and the feature compiler subset.
 ##
-## Port of `sculta-cad/src/cnc_dfm.rs`: six deterministic checks in
+## Port of `drawingbadger-cad/src/cnc_dfm.rs`: six deterministic checks in
 ## millimetres (watertight solid, bore L/D ratio, internal corner radius,
 ## thin-wall chatter, standard drill size, setup accessibility).
 

@@ -1,6 +1,6 @@
 ## Spatial surface probing and Named Spot anchor verification.
 ##
-## Ported from `sculta-cad/tests/cad_pipeline.rs`
+## Ported from `drawingbadger-cad/tests/cad_pipeline.rs`
 ## (`spatial_surface_probe_and_named_anchor_verification`), building the test
 ## geometry directly from core primitives + CSG instead of a script.
 

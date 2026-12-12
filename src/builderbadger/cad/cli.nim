@@ -1,6 +1,6 @@
 ## Command-line surface for the CAD companion crate.
 ##
-## Port of `sculta-cad/src/main.rs`: inspect-step, import-step, cnc-check, fit,
+## Port of `drawingbadger-cad/src/main.rs`: inspect-step, import-step, cnc-check, fit,
 ## hardware, params, probe, and the opt-in `--mcp` stdio server.
 
 import std/[algorithm, json, math, options, os, strutils, tables]
@@ -72,20 +72,20 @@ proc debugCheckStatus(s: CncCheckStatus): string =
 # ---------------------------------------------------------------------------
 
 proc printHelp() =
-  cliOut.writeLine "sculta-cad " & CliVersion &
-    " — pure-Rust STEP/NURBS import, CNC DFM, ISO 286 fits, parametric schemas & spatial probing"
+  cliOut.writeLine "drawingbadger-cad " & CliVersion &
+    " — pure-Nim STEP/NURBS import, CNC DFM, ISO 286 fits, parametric schemas & spatial probing"
   cliOut.writeLine ""
   cliOut.writeLine "USAGE:"
-  cliOut.writeLine "  sculta-cad inspect-step <file.step> [--json]"
-  cliOut.writeLine "  sculta-cad import-step <file.step> [--out <path.(glb|step|3mf|stl|obj|svg|png)>] [--view quad|iso|front|top] [--size <px>] [--json]"
-  cliOut.writeLine "  sculta-cad cnc-check <file.(sculta|step|glb|obj|stl)> [--machine 3axis|5axis|lathe] [--material alu6061|steel304|brass360|delrin] [--min-endmill-r <mm>] [--scale <f64>] [--json]"
-  cliOut.writeLine "  sculta-cad fit <nominal_mm> <hole_band> <shaft_band> [--json]"
-  cliOut.writeLine "  sculta-cad hardware [<M2..M12>] [--json]"
-  cliOut.writeLine "  sculta-cad params <script.sculta> [--set <name>=<val>]... [--no-bounds] [--out <path>] [--view <v>] [--size <px>] [--json]"
-  cliOut.writeLine "  sculta-cad probe <file.(sculta|step|glb|obj|stl)> --point <x,y,z> [--part <name>] [--json]"
-  cliOut.writeLine "  sculta-cad --mcp [--root DIR]...   (or SCULTA_MCP_ROOT=DIR[:DIR]) limit MCP file access to DIR"
-  cliOut.writeLine "  sculta-cad --version"
-  cliOut.writeLine "  sculta-cad --help"
+  cliOut.writeLine "  drawingbadger-cad inspect-step <file.step> [--json]"
+  cliOut.writeLine "  drawingbadger-cad import-step <file.step> [--out <path.(glb|step|3mf|stl|obj|svg|png)>] [--view quad|iso|front|top] [--size <px>] [--json]"
+  cliOut.writeLine "  drawingbadger-cad cnc-check <file.(drawingbadger|step|glb|obj|stl)> [--machine 3axis|5axis|lathe] [--material alu6061|steel304|brass360|delrin] [--min-endmill-r <mm>] [--scale <f64>] [--json]"
+  cliOut.writeLine "  drawingbadger-cad fit <nominal_mm> <hole_band> <shaft_band> [--json]"
+  cliOut.writeLine "  drawingbadger-cad hardware [<M2..M12>] [--json]"
+  cliOut.writeLine "  drawingbadger-cad params <script.drawingbadger> [--set <name>=<val>]... [--no-bounds] [--out <path>] [--view <v>] [--size <px>] [--json]"
+  cliOut.writeLine "  drawingbadger-cad probe <file.(drawingbadger|step|glb|obj|stl)> --point <x,y,z> [--part <name>] [--json]"
+  cliOut.writeLine "  drawingbadger-cad --mcp [--root DIR]...   (or DRAWINGBADGER_MCP_ROOT=DIR[:DIR]) limit MCP file access to DIR"
+  cliOut.writeLine "  drawingbadger-cad --version"
+  cliOut.writeLine "  drawingbadger-cad --help"
 
 # ---------------------------------------------------------------------------
 # Subcommands
@@ -339,7 +339,7 @@ proc cmdFit(args: seq[string]): int =
     else:
       pos.add(a)
   if pos.len != 3:
-    raise usageErr("usage: sculta-cad fit <nominal_mm> <hole_band> <shaft_band> [--json]")
+    raise usageErr("usage: drawingbadger-cad fit <nominal_mm> <hole_band> <shaft_band> [--json]")
   let nominal = parseF64Arg(pos[0], "nominal diameter")
   var fit: IsoFitResult
   try:
@@ -463,7 +463,7 @@ proc cmdParams(args: seq[string]): int =
         raise usageErr("unexpected argument '" & args[i] & "'")
     inc i
   if not haveInput:
-    raise usageErr("missing <script.sculta>")
+    raise usageErr("missing <script.drawingbadger>")
   var script: string
   try:
     script = readFile(input)
@@ -621,7 +621,7 @@ proc mainCad*(args: seq[string]): int =
     printHelp()
     return ExitOk
   if args[0] in ["-V", "--version"]:
-    cliOut.writeLine "sculta-cad " & CliVersion
+    cliOut.writeLine "drawingbadger-cad " & CliVersion
     return ExitOk
   if args[0] == "--mcp":
     var envRoot: Option[string] = none(string)
@@ -630,7 +630,7 @@ proc mainCad*(args: seq[string]): int =
     var roots: seq[string] = @[]
     try:
       roots = parseMcpRootArgs(args[1 .. ^1], envRoot)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       cliErr.writeLine("error: " & e.msg)
       return ExitUsageErr
     try:
@@ -656,11 +656,11 @@ proc mainCad*(args: seq[string]): int =
     of "probe":
       return cmdProbe(args[1 .. ^1])
     else:
-      raise usageErr("unknown subcommand '" & args[0] & "' (run `sculta-cad --help`)")
+      raise usageErr("unknown subcommand '" & args[0] & "' (run `drawingbadger-cad --help`)")
   except CliErr as e:
     cliErr.writeLine("error: " & e.msg)
     return e.exitCode
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     # Safety net for any core-boundary error not yet wrapped as a `CadError`:
     # Rust surfaces every `CadError` from these commands as a runtime error.
     cliErr.writeLine("error: " & e.msg)

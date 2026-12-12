@@ -1,14 +1,14 @@
-## Sculta-Pipe: declarative pipeline modeling dialect
+## Drawingbadger-Pipe: declarative pipeline modeling dialect
 ## (`name = prim(...) | op(...)`).
 ##
-## Port of `sculta-lang/src/pipeline.rs`: lexer with line tracking and
+## Port of `drawingbadger-lang/src/pipeline.rs`: lexer with line tracking and
 ## multi-line pipes, recursive-descent parser with arithmetic precedence,
 ## `def` macros, list comprehensions, seeded `rand`, and the full op
 ## dispatch. Every reference op name is routed; kernel failures keep their
 ## exact kernel message instead of being guessed around.
 ##
 ## Public API (stable; the CLI, MCP server and CAD surface consume it):
-## - `evaluate(script, unit)`: run Sculta-Pipe in a fresh scene, returning an
+## - `evaluate(script, unit)`: run Drawingbadger-Pipe in a fresh scene, returning an
 ##   `Evaluator` with `parts`, `lastPart()` and the pre-eval invariants that
 ##   `observationJson` / `observationText` diff against.
 ## - `evalScript(scene, dialect, src)` /
@@ -1666,7 +1666,7 @@ proc evalCall(
     argNames: ArgNames, line: int): Val =
   try:
     p.evalCallInner(name, posArgs, kw, argNames, line)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     let hinted = attachTopicUsageHint(name, e.msg)
     if hinted == e.msg:
       raise
@@ -1759,7 +1759,7 @@ proc evalCallInner(
     var pts: seq[Vec3]
     try:
       pts = evalBezier3d(ctrl, segs)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
     var outs: seq[Val] = @[]
     for pt in pts:
@@ -1786,7 +1786,7 @@ proc evalCallInner(
     var pts: seq[Vec3]
     try:
       pts = evalNurbs3d(ctrl, weights, degree, segs)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
     var outs: seq[Val] = @[]
     for pt in pts:
@@ -1824,7 +1824,7 @@ proc evalCallInner(
     let unitName = unitVal.get.asStr(ctx)
     try:
       p.scene.unit = parseUnit(unitName)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
     return boolVal(true)
   of "undo":
@@ -1866,7 +1866,7 @@ proc evalCallInner(
       let modeStr = v.get.asStr(ctx)
       try:
         p.scene.exportSettings.pivot = parsePivot(modeStr)
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(OpError, ctx & ": " & e.msg)
     of "smooth":
       if kwm.hasKey("weighted") or pos.len > 1:
@@ -1928,7 +1928,7 @@ proc evalCallInner(
     var positions: seq[Vec3] = @[]
     try:
       positions = @[atVal.get.asVec3(ctx)]
-    except ScultaError:
+    except DrawingbadgerError:
       positions = atVal.get.asVec3List(ctx)
     let n = positions.len
     if n == 0:
@@ -1940,7 +1940,7 @@ proc evalCallInner(
         let v = rotVal.get.asVec3(ctx)
         for i in 0..<n:
           rots.add v
-      except ScultaError:
+      except DrawingbadgerError:
         let list = rotVal.get.asVec3List(ctx)
         if list.len == 1:
           for i in 0..<n:
@@ -1962,7 +1962,7 @@ proc evalCallInner(
       var one: Vec3
       try:
         one = parseScaleItem(scaleVal.get, ctx)
-      except ScultaError:
+      except DrawingbadgerError:
         oneOk = false
       if oneOk:
         for i in 0..<n:
@@ -2118,7 +2118,7 @@ proc evalCallInner(
     warnIfClamped(p.scene, "revolve", "segs", segs, 3, 128)
     try:
       mesh = makeRevolve(prof, segs, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "pipe", "hollow_cyl":
     let rOut = getNumAny(ctx, kwm, pos, 0, ["r_out", "ro", "outer", "r"], none(float))
@@ -2128,7 +2128,7 @@ proc evalCallInner(
     warnIfClamped(p.scene, "pipe", "segs", segs, 3, 128)
     try:
       mesh = makePipe(rOut, rIn, h, segs, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
     orientAlongAxis(mesh, orElse(getOpt(kwm, "axis"), nthOpt(pos, 4)), ctx)
   of "extrude2d":
@@ -2149,12 +2149,12 @@ proc evalCallInner(
         raise newException(OpError, ctx & ": holes must be list of 2D polygons")
       try:
         mesh = makeExtrude2dWithHoles(pts, holes, z0, z1, opId)
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(OpError, ctx & ": " & e.msg)
     else:
       try:
         mesh = makeExtrude2d(pts, z0, z1, opId)
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(OpError, ctx & ": " & e.msg)
   of "sweep":
     let profVal = orElse(getOpt(kwm, "profile"), firstOpt(pos))
@@ -2173,7 +2173,7 @@ proc evalCallInner(
         mesh = makeSweepAdvanced(prof, path, scaleEnd, twistDeg, closed, opId)
       else:
         mesh = makeSweep(prof, path, closed, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "features", "facts":
     var val: Val
@@ -2260,7 +2260,7 @@ proc evalCallInner(
     let yup = orElse(getOpt(kwm, "yup"), nthOpt(pos, 1)).mapBool(ctx)
     try:
       mesh = p.scene.loadAssetMeshWithOpts(pathOrKey, yup)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "load_scene", "load_solid":
     let pathVal = orElse(getOpt(kwm, "path"), firstOpt(pos))
@@ -2271,12 +2271,12 @@ proc evalCallInner(
     var glbParts: seq[(string, PolyMesh)]
     try:
       glbParts = p.scene.loadGlbParts(path, yup)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
     if name == "load_solid":
       try:
         mesh = unionGlbParts(glbParts)
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(OpError, ctx & ": " & e.msg)
     else:
       let tx = p.scene.beginTransaction()
@@ -2301,7 +2301,7 @@ proc evalCallInner(
     warnIfClamped(p.scene, "arc_tube", "segs", segs, 4, 128)
     try:
       mesh = makeArcTube(center, rx, rz, startDeg, endDeg, r, segs, 12, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "tube":
     let ptsVal = orElse(orElse(getOpt(kwm, "points"), getOpt(kwm, "pts")), firstOpt(pos))
@@ -2316,7 +2316,7 @@ proc evalCallInner(
       closed = kwm["closed"].asBool(ctx)
     try:
       mesh = makeTube(pts, r, segs, closed, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "loft":
     let secsVal = orElse(orElse(orElse(getOpt(kwm, "sections"), getOpt(kwm, "profiles")),
@@ -2340,7 +2340,7 @@ proc evalCallInner(
     warnIfClamped(p.scene, "loft", "segs", segs, 8, 128)
     try:
       mesh = makeLoftExt(sections, segs, thickness, align, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "sheet":
     let rowsVal = orElse(orElse(orElse(orElse(getOpt(kwm, "rows"), getOpt(kwm, "grid")),
@@ -2359,7 +2359,7 @@ proc evalCallInner(
       nthOpt(pos, 2)), none(Val)).mapBool(ctx).get(false)
     try:
       mesh = makeSheet(grid, thickness, wrapU, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "thread", "helix":
     let rMin = getNumAny(ctx, kwm, pos, 0, ["r_minor", "r_min", "r_in", "r0", "r"], none(float))
@@ -2377,7 +2377,7 @@ proc evalCallInner(
           " rings per pitch, the profile is under-sampled: stack shorter thread() segments")
     try:
       mesh = makeThread(rMin, rMaj, pitch, turns, segs, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "gear":
     let teeth = wholeCount(getNumAny(ctx, kwm, pos, 0, ["teeth", "z", "n"], none(float)), ctx)
@@ -2387,7 +2387,7 @@ proc evalCallInner(
     let bore = getNumAny(ctx, kwm, pos, 4, ["bore", "bore_r"], some(0.0))
     try:
       mesh = makeGear(teeth, module, h, pa, bore, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "text3d", "text":
     let txtVal = orElse(getOpt(kwm, "text"), firstOpt(pos))
@@ -2398,7 +2398,7 @@ proc evalCallInner(
     let d = getNumAny(ctx, kwm, pos, 2, ["depth", "d", "t"], some(0.1))
     try:
       mesh = makeText3d(txt, h, d, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   else:
     var known: seq[string] = @[]
@@ -2541,7 +2541,7 @@ proc applyPipeOpInner(
     var sel: EdgeSelector
     try:
       sel = parseEdgeSelector(selS)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
     let widthVal = orElse(orElse(orElse(orElse(getOpt(kw, "w"), getOpt(kw, "width")),
       getOpt(kw, "r")), getOpt(kw, "radius")), nthOpt(pos, 1))
@@ -2566,7 +2566,7 @@ proc applyPipeOpInner(
     let openTop = orElse(getOpt(kw, "open_top"), nthOpt(pos, 1)).mapBool(ctx).get(true)
     try:
       shellSolid(mesh, t, openTop, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "extrude":
     let selVal = orElse(getOpt(kw, "faces"), firstOpt(pos))
@@ -2576,7 +2576,7 @@ proc applyPipeOpInner(
     let selStr = selVal.get.asStr(ctx)
     try:
       sel = parseFaceSelector(selStr)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
     let distVal = orElse(orElse(getOpt(kw, "dist"), getOpt(kw, "d")), nthOpt(pos, 1))
     if distVal.isNone:
@@ -2584,7 +2584,7 @@ proc applyPipeOpInner(
     let dist = distVal.get.asNum(ctx)
     try:
       extrudeFaces(mesh, sel, dist, none(Vec3), opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "inset":
     let selVal = orElse(getOpt(kw, "faces"), firstOpt(pos))
@@ -2594,7 +2594,7 @@ proc applyPipeOpInner(
     let selStr = selVal.get.asStr(ctx)
     try:
       sel = parseFaceSelector(selStr)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
     let amtVal = orElse(orElse(getOpt(kw, "amt"), getOpt(kw, "amount")), nthOpt(pos, 1))
     if amtVal.isNone:
@@ -2603,7 +2603,7 @@ proc applyPipeOpInner(
     let depth = orElse(getOpt(kw, "depth"), nthOpt(pos, 2)).mapNum(ctx).get(0.0)
     try:
       insetFaces(mesh, sel, amt, depth, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "subsurf", "subdiv":
     var lvNum = 1.0
@@ -2650,7 +2650,7 @@ proc applyPipeOpInner(
             " faces, exceeding max_faces_per_part (" & $p.scene.maxFacesPerPart & ")")
     try:
       subsurfCatmullClarkCreased(mesh, lv, creaseDeg, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "move", "translate":
     var v: Vec3
@@ -2702,7 +2702,7 @@ proc applyPipeOpInner(
       nthOpt(pos, 2)).mapNum(ctx).get(0.0)
     try:
       alignMesh(mesh, ax, mode, val)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
     mesh
   of "on", "place_on":
@@ -2821,7 +2821,7 @@ proc applyPipeOpInner(
     let u = orElse(getOpt(kw, "union"), nthOpt(pos, 1)).mapBool(ctx).get(true)
     try:
       mirrorMesh(mesh, axStr[0], u, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "pattern_linear", "array":
     let cntVal = orElse(orElse(getOpt(kw, "count"), getOpt(kw, "n")), firstOpt(pos))
@@ -2835,7 +2835,7 @@ proc applyPipeOpInner(
     let u = orElse(getOpt(kw, "union"), nthOpt(pos, 2)).mapBool(ctx).get(true)
     try:
       arrayLinearBounded(mesh, cnt, step, u, p.scene.maxFacesPerPart, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "pattern_radial", "radial":
     let cntVal = orElse(orElse(getOpt(kw, "count"), getOpt(kw, "n")), firstOpt(pos))
@@ -2858,7 +2858,7 @@ proc applyPipeOpInner(
     try:
       arrayRadialExBounded(
         mesh, cnt, radius, axis, u, p.scene.maxFacesPerPart, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "decimate", "lod":
     let ratio = orElse(getOpt(kw, "ratio"), firstOpt(pos)).mapNum(ctx).get(0.5)
@@ -2868,7 +2868,7 @@ proc applyPipeOpInner(
       targetFaces = some(int(max(targetVal.get, 4.0)))
     try:
       decimateMesh(mesh, ratio, targetFaces, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "smooth":
     let angle = orElse(getOpt(kw, "angle"), firstOpt(pos)).mapNum(ctx).get(35.0)
@@ -2893,7 +2893,7 @@ proc applyPipeOpInner(
       let modeStr = vVal.get.asStr(ctx)
       try:
         mesh.pivot = some(parsePivot(modeStr))
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(OpError, ctx & ": " & e.msg)
     mesh
   of "solidify":
@@ -2905,7 +2905,7 @@ proc applyPipeOpInner(
     let offset = orElse(getOpt(kw, "offset"), nthOpt(pos, 1)).mapNum(ctx).get(-1.0)
     try:
       mesh = solidifyMesh(mesh, t, offset, openTop, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
     mesh
   of "deform":
@@ -2934,7 +2934,7 @@ proc applyPipeOpInner(
       let axis = axisLetter(orElse(getOpt(kw, "axis"), nthOpt(pos, 2)), ctx)
       try:
         mesh = deformCurve(mesh, path, axis, opId)
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(OpError, ctx & ": " & e.msg)
     of "lattice":
       let cornersVal = orElse(getOpt(kw, "corners"), nthOpt(pos, 1))
@@ -2952,7 +2952,7 @@ proc applyPipeOpInner(
         corners[i] = pts[i]
       try:
         mesh = deformLattice(mesh, corners, opId)
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(OpError, ctx & ": " & e.msg)
     else:
       # bend/twist/taper and every other mode: the kernel checks the axis
@@ -2963,7 +2963,7 @@ proc applyPipeOpInner(
       let subdivs = wholeCount(getOpt(kw, "subdivs").mapNum(ctx).get(0.0), ctx)
       try:
         mesh = deformSimple(mesh, mode, axis, angle, factor, subdivs, opId)
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(OpError, ctx & ": " & e.msg)
     mesh
   of "unwrap", "uv":
@@ -2975,7 +2975,7 @@ proc applyPipeOpInner(
         "uv: charts=" & $stats.charts & " util=" &
           formatFloat(stats.utilization * 100.0, ffDecimal, 1) & "% stretch=" &
           formatFloat(stats.meanStretch, ffDecimal, 3) & " inv=" & $stats.invertedTris)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
     mesh
   of "vcolor", "bake_color":
@@ -3016,20 +3016,20 @@ proc applyPipeOpInner(
       let selStr = kw["faces"].asStr(ctx)
       try:
         params.selector = some(parseFaceSelector(selStr))
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(OpError, ctx & ": " & e.msg)
     if kw.hasKey("multiply"):
       params.multiply = kw["multiply"].asBool(ctx)
     try:
       opVcolor(mesh, params)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
   of "remesh":
     let vs = orElse(orElse(getOpt(kw, "voxel_size"), getOpt(kw, "size")),
       firstOpt(pos)).mapNum(ctx).get(0.0)
     try:
       mesh = remeshVoxel(mesh, vs, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
     mesh
   of "bisect":
@@ -3038,7 +3038,7 @@ proc applyPipeOpInner(
     let clearInner = orElse(getOpt(kw, "clear_inner"), nthOpt(pos, 2)).mapBool(ctx).get(false)
     try:
       mesh = bisectMesh(mesh, nrm, offset, clearInner, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
     mesh
   of "group":
@@ -3063,7 +3063,7 @@ proc applyPipeOp(
       p.applyBooleanOp(mesh, opName, posArgs, kw, line)
     else:
       p.applyPipeOpInner(mesh, opName, posArgs, kw, line)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     let hinted = attachTopicUsageHint(opName, e.msg)
     if hinted == e.msg:
       raise
@@ -3078,7 +3078,7 @@ proc syncVarsToScalars(p: Parser) =
   for k, v in p.scene.scalars:
     p.vars[k] = numVal(v)
 
-## Evaluate a Sculta-Pipe script against an existing scene.
+## Evaluate a Drawingbadger-Pipe script against an existing scene.
 proc evalPipe*(scene: LangScene, src: string) =
   let toks = tokenize(src)
   let p = newParser(toks, scene)
@@ -3086,7 +3086,7 @@ proc evalPipe*(scene: LangScene, src: string) =
     p.vars[k] = numVal(v)
   try:
     p.run()
-  except ScultaError:
+  except DrawingbadgerError:
     if p.invariantErr.isSome:
       raise newException(SceneError, p.invariantErr.get)
     raise
@@ -3111,7 +3111,7 @@ proc evalScriptWithUnit*(
     scene.abortTransaction(tx)
     # The reference wraps compact invariant failures in a typed error whose
     # display nests the whole compact message (empty context and part).
-    if dialect == dkCompact and e of ScultaError and
+    if dialect == dkCompact and e of DrawingbadgerError and
         e.msg.contains("invariant violation on '"):
       raise newException(
         SceneError,
@@ -3149,7 +3149,7 @@ proc parts*(ev: Evaluator): OrderedTable[string, PolyMesh] =
 proc lastPart*(ev: Evaluator): Option[string] =
   ev.scene.lastPartName()
 
-## Parse and evaluate a Sculta-Pipe script in a fresh scene.
+## Parse and evaluate a Drawingbadger-Pipe script in a fresh scene.
 proc evaluate*(script: string, unit: Unit = DefaultUnit): Evaluator =
   let sc = newLangScene()
   result.scene = sc
@@ -3166,7 +3166,7 @@ proc observationText*(ev: Evaluator, elapsedMs: float): string =
   ev.scene.observe(elapsedMs, ev.prev).text
 
 # ---------------------------------------------------------------------------
-# Sculta-DSL (compact positional notation)
+# Drawingbadger-DSL (compact positional notation)
 # ---------------------------------------------------------------------------
 
 ## Rust's `v as usize` saturating cast.
@@ -3390,7 +3390,7 @@ proc parseCompactPrim(
       inc idx
     try:
       mesh = makeRevolve(prof, segs, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(ParseError, "line " & $line & ": " & e.msg)
   of "arc":
     if idx + 8 > tokens.len:
@@ -3411,7 +3411,7 @@ proc parseCompactPrim(
       inc idx
     try:
       mesh = makeArcTube(c, rx, rz, a0, a1, r, segs, 12, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(ParseError, "line " & $line & ": " & e.msg)
   of "tube":
     if idx + 3 > tokens.len:
@@ -3425,7 +3425,7 @@ proc parseCompactPrim(
       inc idx
     try:
       mesh = makeTube(pts, r, 12, false, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(ParseError, "line " & $line & ": " & e.msg)
   of "ext2":
     if idx + 5 > tokens.len:
@@ -3441,7 +3441,7 @@ proc parseCompactPrim(
       inc idx
     try:
       mesh = makeExtrude2d(pts, z0, z1, opId)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       raise newException(ParseError, "line " & $line & ": " & e.msg)
   else:
     raise newException(
@@ -3514,7 +3514,7 @@ proc parseCompactPrim(
     placements.add Vec3Zero
   (mesh: mesh, next: idx, placements: placements)
 
-## Evaluate a Sculta-DSL (compact) script against an existing scene.
+## Evaluate a Drawingbadger-DSL (compact) script against an existing scene.
 proc evalCompact(scene: LangScene, src: string) =
   var stmts = 0
   let allLines: seq[string] = src.splitLines()
@@ -3638,7 +3638,7 @@ proc evalCompact(scene: LangScene, src: string) =
       var sel: EdgeSelector
       try:
         sel = parseEdgeSelector(tokens[2])
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(ParseError, "line " & $line & ": " & e.msg)
       let w = compactParseF(tokens[3], line)
       let segs = if tokens.len > 4: rustUsize(compactParseF(tokens[4], line)) else: 1
@@ -3667,8 +3667,8 @@ proc evalCompact(scene: LangScene, src: string) =
         raise newException(SceneError, "line " & $line & ": " & e.msg)
       try:
         discard scene.setPart(tokens[1], shellSolid(m, t, openTop, scene.nextOp()))
-      except ScultaError as e:
-        raise newException(ScultaError, "line " & $line & ": " & e.msg)
+      except DrawingbadgerError as e:
+        raise newException(DrawingbadgerError, "line " & $line & ": " & e.msg)
     of "ext":
       if tokens.len < 4:
         raise newException(
@@ -3676,7 +3676,7 @@ proc evalCompact(scene: LangScene, src: string) =
       var sel: FaceSelector
       try:
         sel = parseFaceSelector(tokens[2])
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(ParseError, "line " & $line & ": " & e.msg)
       let dist = compactParseF(tokens[3], line)
       var m: PolyMesh
@@ -3687,8 +3687,8 @@ proc evalCompact(scene: LangScene, src: string) =
       try:
         discard scene.setPart(
           tokens[1], extrudeFaces(m, sel, dist, none(Vec3), scene.nextOp()))
-      except ScultaError as e:
-        raise newException(ScultaError, "line " & $line & ": " & e.msg)
+      except DrawingbadgerError as e:
+        raise newException(DrawingbadgerError, "line " & $line & ": " & e.msg)
     of "ins":
       if tokens.len < 4:
         raise newException(
@@ -3696,7 +3696,7 @@ proc evalCompact(scene: LangScene, src: string) =
       var sel: FaceSelector
       try:
         sel = parseFaceSelector(tokens[2])
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(ParseError, "line " & $line & ": " & e.msg)
       let amt = compactParseF(tokens[3], line)
       let depth = if tokens.len > 4: compactParseF(tokens[4], line) else: 0.0
@@ -3708,8 +3708,8 @@ proc evalCompact(scene: LangScene, src: string) =
       try:
         discard scene.setPart(
           tokens[1], insetFaces(m, sel, amt, depth, scene.nextOp()))
-      except ScultaError as e:
-        raise newException(ScultaError, "line " & $line & ": " & e.msg)
+      except DrawingbadgerError as e:
+        raise newException(DrawingbadgerError, "line " & $line & ": " & e.msg)
     of "subdiv":
       if tokens.len < 3:
         raise newException(ParseError, "line " & $line & ": subdiv requires ID levels")
@@ -3723,8 +3723,8 @@ proc evalCompact(scene: LangScene, src: string) =
       try:
         discard scene.setPart(
           tokens[1], subsurfCatmullClark(m, lv, scene.nextOp()))
-      except ScultaError as e:
-        raise newException(ScultaError, "line " & $line & ": " & e.msg)
+      except DrawingbadgerError as e:
+        raise newException(DrawingbadgerError, "line " & $line & ": " & e.msg)
     of "mov":
       if tokens.len < 5:
         raise newException(ParseError, "line " & $line & ": mov requires ID dx dy dz")
@@ -3841,7 +3841,7 @@ proc evalCompact(scene: LangScene, src: string) =
           "line " & $line & ": units requires NAME (m, cm, mm, um, in, ft)")
       try:
         scene.unit = parseUnit(tokens[1])
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         raise newException(ParseError, "line " & $line & ": " & e.msg)
     else:
       if isPrimKw(cmd):

@@ -1,6 +1,6 @@
 ## 3MF/STEP export: Deflate round-trip, ZIP structure, slicer metadata.
 ##
-## Ported from `sculta-print/src/export_3mf.rs` tests, including an
+## Ported from `drawingbadger-print/src/export_3mf.rs` tests, including an
 ## independent RFC-1951 inflate + ZIP parser for verification.
 
 import std/[json, options, sequtils, strutils, tables, unittest]

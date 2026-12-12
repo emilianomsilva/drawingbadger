@@ -1,6 +1,6 @@
 ## Model length units.
 ##
-## Port of `sculta-core/src/units.rs`. Geometry is unitless internally: a
+## Port of `drawingbadger-core/src/units.rs`. Geometry is unitless internally: a
 ## coordinate of `1.0` means "one model unit". Exporters that carry a unit
 ## (3MF, STEP) declare it; glTF (always metres) is scaled from it.
 
@@ -16,8 +16,8 @@ type
 const DefaultUnit* = Unit.Meter
 
 ## Parse a unit name (`m`, `mm`, `cm`, `um`, `in`, `ft` and common long forms),
-## case-insensitive. Raises `ScultaError` for an unknown unit.
-func parseUnit*(s: string): Unit {.raises: [ScultaError].} =
+## case-insensitive. Raises `DrawingbadgerError` for an unknown unit.
+func parseUnit*(s: string): Unit {.raises: [DrawingbadgerError].} =
   let other = s.strip().toLowerAscii()
   case other
   of "m", "meter", "meters", "metre", "metres": Unit.Meter
@@ -29,7 +29,7 @@ func parseUnit*(s: string): Unit {.raises: [ScultaError].} =
   of "ft", "foot", "feet": Unit.Foot
   else:
     raise newException(
-      ScultaError, "unknown unit '" & other & "' (valid: m, cm, mm, um, in, ft)"
+      DrawingbadgerError, "unknown unit '" & other & "' (valid: m, cm, mm, um, in, ft)"
     )
 
 ## Length of one model unit in metres.

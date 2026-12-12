@@ -1,6 +1,6 @@
-## `sculta` CLI - native command-line surface.
+## `drawingbadger` CLI - native command-line surface.
 ##
-## Port of `sculta-cli/src/main.rs`: subcommand dispatch, flags, exit codes
+## Port of `drawingbadger-cli/src/main.rs`: subcommand dispatch, flags, exit codes
 ## (0 success, 1 script/I/O/export error, 2 usage error, 3 strict invariant
 ## failure) and output formatting.
 
@@ -11,7 +11,7 @@ import builderbadger/core/[errors, invariants]
 import builderbadger/lang/[scene, specs]
 
 ## Version reported by the CLI (tracks the reference crate version).
-const Version = "0.4.6"
+const Version = "0.1.0"
 
 proc errLine(msg: string) =
   try:
@@ -92,13 +92,13 @@ proc runSpec(args: seq[string]) =
   except CliError as e:
     errLine(e.msg)
     quit(2)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     errLine(e.msg)
     quit(2)
   if opts.topic.isSome:
     try:
       discard writeStdoutLine(specTopic(opts.topic.get))
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       errLine(e.msg)
       quit(2)
   elif opts.gbnf:
@@ -115,7 +115,7 @@ proc runInspect(args: seq[string]) =
   except CliError as e:
     errLine(e.msg)
     quit(2)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     errLine(e.msg)
     quit(2)
   try:
@@ -124,7 +124,7 @@ proc runInspect(args: seq[string]) =
       discard writeStdoutLine($report.json)
     else:
       discard writeStdoutLine(report.text)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     if opts.asJson:
       discard writeStdoutLine($(%*{"error": normalizeGotFloats(e.msg), "ok": false}))
     else:
@@ -144,7 +144,7 @@ proc runEval(args: seq[string], command: Command) =
   except CliError as e:
     errLine(e.msg)
     quit(2)
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     errLine(e.msg)
     quit(2)
 
@@ -192,7 +192,7 @@ proc runEval(args: seq[string], command: Command) =
         smoothDeg: opts.smoothDeg,
       ),
     )
-  except ScultaError as e:
+  except DrawingbadgerError as e:
     failJsonOrText(asJson, normalizeImportGuardMessage(e.msg))
     if opts.strict and isInvariantViolation(e):
       quit(3)
@@ -236,7 +236,7 @@ proc runEval(args: seq[string], command: Command) =
           writeRawBytes(path, renderPreviewBytes(sceneParts, 512, "quad", true))
         else:
           writeFile(path, blueprintSvgText(sceneParts, outcome.unit, true))
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         failOutput("scene export failed: " & e.msg)
       except IOError:
         failOutput("scene export failed: operation failed: " & rustIoReasonForPath(path))
@@ -252,7 +252,7 @@ proc runEval(args: seq[string], command: Command) =
             outcome.parts, path, outcome.unit, outcome.exportPivot,
             outcome.exportSmoothDeg,
           )
-      except ScultaError as e:
+      except DrawingbadgerError as e:
         failOutput(
           (if opts.exportScene: "scene export failed: " else: "export failed: ") & e.msg
         )
@@ -270,13 +270,13 @@ proc runEval(args: seq[string], command: Command) =
           sceneParts, opts.renderPath.get, opts.renderSize, opts.renderView,
           opts.exportScene,
         )
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       failOutput("render failed: " & e.msg)
 
   if opts.drawPath.isSome:
     try:
       drawBlueprint(sceneParts, opts.drawPath.get, outcome.unit, opts.exportScene)
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       failOutput("draw failed: " & e.msg)
 
   var lintReport: Option[LintReport] = none(LintReport)
@@ -350,7 +350,7 @@ proc main() =
   of cmdHelp:
     discard writeStdoutLine(HelpText)
   of cmdVersion:
-    discard writeStdoutLine("sculta " & Version)
+    discard writeStdoutLine("drawingbadger " & Version)
   of cmdSpec:
     runSpec(args)
   of cmdInspect:

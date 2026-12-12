@@ -1,7 +1,7 @@
 ## Tiny quantized (`int4`) contextual-bandit decision model for adaptive UV
 ## unwrapping.
 ##
-## Port of `sculta-core/src/uv_policy.rs`. Architecture: `16 -> 24 -> 16 -> 12`
+## Port of `drawingbadger-core/src/uv_policy.rs`. Architecture: `16 -> 24 -> 16 -> 12`
 ## integer-only MLP, zero external dependencies, bit-exact across platforms.
 ## Given 16 fast, invariant geometric features extracted from a `PolyMesh`, the
 ## model predicts expected UV packing quality for 12 diverse `UvPolicy` arms and

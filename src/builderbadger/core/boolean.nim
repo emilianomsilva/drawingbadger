@@ -1,6 +1,6 @@
 ## BVH-localized CSG boolean engine.
 ##
-## Port of `sculta-core/src/boolean.rs` in dependency layers. This file
+## Port of `drawingbadger-core/src/boolean.rs` in dependency layers. This file
 ## currently contains the exact point-classification layer: hot triangle
 ## geometry, the triangle BVH wrapper, ray/AABB prefilters, the exact
 ## ray/triangle predicate, ray-parity inside tests, and the Generalized
@@ -4297,7 +4297,7 @@ proc booleanOpCertifiedImpl(
   var (res, prov) = booleanOpWithProvenance(a, b, op, bName, opId, true)
   let noopMsg = silentNoopReason(a, b, op, res)
   if noopMsg.isSome:
-    raise newException(ScultaError, noopMsg.get)
+    raise newException(DrawingbadgerError, noopMsg.get)
   let aCerts = if knownACerts.isSome: knownACerts.get else: a.certificates()
   let (aSi, aManifold) = aCerts
   var si = certifyFromOperand(a, aSi, res, prov)
@@ -4311,7 +4311,7 @@ proc booleanOpCertifiedImpl(
         let altSi = certifyFromOperand(a, aSi, alt, altProv)
         if altSi != svOverlap:
           (res, prov, si) = (alt, altProv, altSi)
-    except ScultaError:
+    except DrawingbadgerError:
       discard
   let siOk = si == svClear
   let proofOk =
@@ -4369,9 +4369,9 @@ proc applyDisjointGroupOwned(
     # edges, fails the merged attempt so the caller binary-splits instead.
     if res.faces.len == 0 or
         (not certs[1] and countBadOrUnorientedEdges(res, noFrozen()) != 0):
-      raise newException(ScultaError, "")
+      raise newException(DrawingbadgerError, "")
     return (res, certs)
-  except ScultaError:
+  except DrawingbadgerError:
     let mid = group.len div 2
     let (left, leftCerts) =
       applyDisjointGroupOwned(aIn, aCerts, group[0..<mid], op, bName, opId)

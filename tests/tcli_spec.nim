@@ -7,21 +7,21 @@ import builderbadger/core/errors
 
 suite "CLI spec":
   test "dialect aliases":
-    for s in ["pipe", "Sculta-Pipe", "A", "default", "PIPE"]:
+    for s in ["pipe", "Drawingbadger-Pipe", "A", "default", "PIPE"]:
       check parseDialect(s) == dkPipe
-    for s in ["compact", "DSL", "sculta-dsl", "b", "Compact"]:
+    for s in ["compact", "DSL", "drawingbadger-dsl", "b", "Compact"]:
       check parseDialect(s) == dkCompact
 
   test "dialect errors":
     try:
       discard parseDialect("bogus")
       check false
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       check e.msg == "unknown dialect 'bogus' (use 'pipe' or 'compact')"
 
   test "spec texts":
-    check SPEC_PIPE.startsWith("Sculta-Pipe (Z-up")
-    check SPEC_COMPACT.startsWith("Sculta-DSL")
+    check SPEC_PIPE.startsWith("Drawingbadger-Pipe (Z-up")
+    check SPEC_COMPACT.startsWith("Drawingbadger-DSL")
     check SPEC_PIPE_GBNF.startsWith("# Formal GBNF")
     check SPEC_PIPE_GBNF.endsWith("ws         ::= [ \\t]*\n")
     check SPEC_PIPE.contains("--scene")
@@ -44,5 +44,5 @@ suite "CLI spec":
     try:
       discard specTopic("bogus")
       check false
-    except ScultaError as e:
+    except DrawingbadgerError as e:
       check e.msg == "unknown spec topic 'bogus' (valid: deform, curves, uv, remesh, scene)"

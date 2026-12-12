@@ -1,6 +1,6 @@
 ## JSON-RPC 2.0 dispatch for the MCP stdio server.
 ##
-## Port of the request loop in `sculta-mcp/src/main.rs`: notifications get no
+## Port of the request loop in `drawingbadger-mcp/src/main.rs`: notifications get no
 ## response, `initialize` / `ping` / `tools/list` / `tools/call` are served,
 ## anything else answers `-32601`, malformed frames answer `-32700`, and an
 ## oversized frame answers `-32600` while the session keeps running.
@@ -10,8 +10,8 @@ import std/[json, options, times, unicode]
 import ./[framing, journal, jsoncodec, session, toolschema]
 
 const
-  ServerName* = "sculta-mcp"
-  ServerVersion* = "0.4.6"
+  ServerName* = "drawingbadger-mcp"
+  ServerVersion* = "0.1.0"
   ProtocolVersion* = "2024-11-05"
 
 type

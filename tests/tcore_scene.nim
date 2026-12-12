@@ -457,7 +457,7 @@ suite "scene":
     # (existing-or-error), not the dangling-tolerant `canonical_path`.
     # A missing file under a root must fail at resolution with the Rust
     # io error text, not slip through to the importer.
-    let base = getTempDir() / "sculta-scene-import-test"
+    let base = getTempDir() / "drawingbadger-scene-import-test"
     removeDir(base)
     createDir(base / "allowed")
     createDir(base / "outside")

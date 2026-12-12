@@ -31,8 +31,8 @@ suite "MCP server dispatch":
     let req = %*{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
     let resp = st.dispatch(req).get
     check resp["result"]["protocolVersion"].getStr() == "2024-11-05"
-    check resp["result"]["serverInfo"]["name"].getStr() == "sculta-mcp"
-    check resp["result"]["serverInfo"]["version"].getStr() == "0.4.6"
+    check resp["result"]["serverInfo"]["name"].getStr() == "drawingbadger-mcp"
+    check resp["result"]["serverInfo"]["version"].getStr() == "0.1.0"
     check resp["result"]["capabilities"].hasKey("tools")
 
   test "ping and unknown method":

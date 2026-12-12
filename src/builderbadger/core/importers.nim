@@ -1,6 +1,6 @@
 ## 3D asset importers (`.glb`, `.obj`, `.stl`).
 ##
-## Port of `sculta-core/src/import.rs`.
+## Port of `drawingbadger-core/src/import.rs`.
 
 import std/[json, math, options, os, sets, strutils, tables]
 import std/unicode except splitWhitespace
@@ -114,7 +114,7 @@ proc readObjBytes*(bytes: openArray[byte]): PolyMesh =
           let ab = abs(rawIdx)
           if ab > rawVerts.len:
             raise newException(
-              ScultaError, "OBJ negative vertex index " & $rawIdx & " out of range")
+              DrawingbadgerError, "OBJ negative vertex index " & $rawIdx & " out of range")
           vi = rawVerts.len - ab
         else:
           raise newException(ImportError, "OBJ vertex index 0 is invalid")
@@ -551,19 +551,24 @@ proc readGlbGeometry(
     raise newException(ImportError, "GLB JSON parse: " & e.msg)
 
   # Determine whether to convert glTF Y-up -> Z-up: (x, y, z) -> (x, -z, y).
-  # Legacy sculta-core 0.2/0.4 GLBs without `asset.extras.sculta_yup` were
-  # emitted Z-up and are preserved for backwards compatibility.
+  # Legacy GLBs without the yup flag in asset.extras were emitted Z-up and
+  # are preserved for backwards compatibility. The legacy generator
+  # prefixes below are the pre-rename spellings, kept so files written by
+  # the reference exporter still import with the correct orientation.
   var convertYup: bool
   if yupOverride.isSome:
     convertYup = yupOverride.get
   else:
-    let flag = jBool(jObj(jObj(jObj(gltf, "asset"), "extras"), "sculta_yup"))
+    var flag = jBool(jObj(jObj(jObj(gltf, "asset"), "extras"), "drawingbadger_yup"))
+    if flag.isNone:
+      flag = jBool(jObj(jObj(jObj(gltf, "asset"), "extras"), "sculta_yup"))
     if flag.isSome:
       convertYup = flag.get
     else:
       let gen = jStr(jObj(jObj(gltf, "asset"), "generator"))
       let genStr = if gen.isSome: gen.get else: ""
-      convertYup = not (genStr.startsWith("sculta-core 0.2") or
+      convertYup = not (genStr.startsWith("drawingbadger-core 0.1") or
+        genStr.startsWith("sculta-core 0.2") or
         genStr.startsWith("sculta-core 0.4"))
 
   let accessorsNode = jArr(jObj(gltf, "accessors"))
@@ -634,7 +639,7 @@ proc readGlbGeometry(
       inc visits
       if visits > MaxGlbNodeVisits:
         raise newException(
-          ScultaError,
+          DrawingbadgerError,
           "GLB node hierarchy exceeds max traversal budget (" & $MaxGlbNodeVisits &
             "; possible cycle or DAG blowup)",
         )
@@ -644,7 +649,7 @@ proc readGlbGeometry(
       if meshIdxNode.isSome:
         if meshInstances.len >= MaxGlbMeshInstances:
           raise newException(
-            ScultaError, "GLB exceeds max mesh instance budget (" & $MaxGlbMeshInstances & ")")
+            DrawingbadgerError, "GLB exceeds max mesh instance budget (" & $MaxGlbMeshInstances & ")")
         let meshIdx = int(meshIdxNode.get)
         var name = jStr(jObj(nodes[ni], "name"))
         if name.isNone and meshIdx < meshesArr.len:
@@ -722,7 +727,7 @@ proc readGlbGeometry(
       of 5120'u64, 5121'u64: posComp = 1
       else:
         raise newException(
-          ScultaError, "GLB unsupported POSITION componentType " & $posCtype)
+          DrawingbadgerError, "GLB unsupported POSITION componentType " & $posCtype)
       let posElem = 3 * posComp
       let posStride =
         if jObj(posBv, "byteStride") != nil: int(jF64(jObj(posBv, "byteStride")))
@@ -732,7 +737,7 @@ proc readGlbGeometry(
         raise newException(ImportError, "GLB POSITION buffer slice out of bounds")
       if posCount > MaxImportFaces * 3:
         raise newException(
-          ScultaError, "GLB POSITION vertex count (" & $posCount & ") exceeds budget")
+          DrawingbadgerError, "GLB POSITION vertex count (" & $posCount & ") exceeds budget")
       if separateParts:
         vertexCount += posCount
         if vertexCount > MaxImportFaces * 3:
@@ -935,7 +940,7 @@ proc readGlbGeometry(
         of 5125'u64: elemSz = 4
         else:
           raise newException(
-            ScultaError, "GLB unsupported index componentType " & $ctype)
+            DrawingbadgerError, "GLB unsupported index componentType " & $ctype)
         let iend = ioff + count * elemSz
         if iend > bin.len:
           raise newException(ImportError, "GLB indices buffer out of bounds")
@@ -1004,7 +1009,7 @@ proc readGlbGeometry(
     parts.add(("", outp))
   if parts.len == 0:
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       if separateParts: "GLB contained no visual triangle meshes"
       else: "GLB contained no triangle meshes")
   parts
@@ -1062,7 +1067,7 @@ proc importMeshBytesWithOpts*(
   of "stl": readStlBytes(bytes)
   else:
     raise newException(
-      ScultaError,
+      DrawingbadgerError,
       "unsupported import extension '." & ext & "' (supported: .glb, .obj, .stl)")
 
 ## Import mesh bytes by format extension (`glb`, `obj`, `stl`).
@@ -1103,7 +1108,7 @@ proc unionGlbParts*(parts: seq[GlbPart]): PolyMesh =
       let groups = connectedFaceGroups(m)
       if operands.len + groups.len > MaxOperands:
         raise newException(
-          ScultaError, "solid conversion exceeds " & $MaxOperands & " operands")
+          DrawingbadgerError, "solid conversion exceeds " & $MaxOperands & " operands")
       for group in groups:
         var shell = newPolyMesh()
         var indices: Table[int, int]
@@ -1121,17 +1126,17 @@ proc unionGlbParts*(parts: seq[GlbPart]): PolyMesh =
           shell.faces[sfi].matId = src.matId
         if shell.signedVolume <= 0.0:
           raise newException(
-            ScultaError, "cannot union inward or volume-less shell in '" & name & "'")
+            DrawingbadgerError, "cannot union inward or volume-less shell in '" & name & "'")
         shell.materials = m.materials
         operands.add(shell)
     if operands.len > MaxOperands:
       raise newException(
-        ScultaError, "solid conversion exceeds " & $MaxOperands & " operands")
+        DrawingbadgerError, "solid conversion exceeds " & $MaxOperands & " operands")
   for operand in operands:
     let inv = compute(operand)
     if not inv.watertight or not inv.consistentWinding or hasNegligibleVolume(inv):
       raise newException(
-        ScultaError, "solid conversion requires closed, consistently wound operands")
+        DrawingbadgerError, "solid conversion requires closed, consistently wound operands")
   if operands.len == 0:
     raise newException(ImportError, "no visual solids to union")
   result = operands[0]
