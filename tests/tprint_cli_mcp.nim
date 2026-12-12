@@ -52,7 +52,7 @@ suite "drawingbadger-print CLI/MCP":
     check ver.code == 0
     check ver.stdout.contains("drawingbadger-print 0.1.0")
     check runCli(@["bogus_cmd"], "").code == 2
-    let badFlag = runCli(@["check", "--unknown-flag", "foo.drawingbadger"], "")
+    let badFlag = runCli(@["check", "--unknown-flag", "foo.dbadger"], "")
     check badFlag.code == 2
     check badFlag.stderr.contains("unknown flag")
 
@@ -75,7 +75,7 @@ suite "drawingbadger-print CLI/MCP":
     check text.stdout.contains("Heat-Set Inserts (6):")
 
   test "check formats units heatmap exit codes":
-    let drawingbadgerPath = writeFixture("box.drawingbadger",
+    let drawingbadgerPath = writeFixture("box.dbadger",
       "p = box(0.04, 0.03, 0.02, z0=0)")
     let ok = runCli(@["check", drawingbadgerPath, "--printer", "bambu_x1c",
       "--material", "PLA", "--json"], "")
@@ -106,7 +106,7 @@ suite "drawingbadger-print CLI/MCP":
     check stdinJson["ams_swaps"].getInt > 0
     check stdinJson["purge_grams"].getFloat > 0.0
     # DFM failure -> exit 3 and heatmap written.
-    let failPath = writeFixture("fail_t.drawingbadger",
+    let failPath = writeFixture("fail_t.dbadger",
       "p = box(0.012, 0.030, 0.030, z0=0) | " &
       "add(box(0.060, 0.060, 0.008, z0=0.028))")
     let hmPath = workDir / "fail_heatmap.png"
@@ -166,7 +166,7 @@ suite "drawingbadger-print CLI/MCP":
     check not summaryJson.hasKey("issues")
 
   test "orient and export all formats":
-    let tPath = writeFixture("upside_down_t.drawingbadger",
+    let tPath = writeFixture("upside_down_t.dbadger",
       "p = box(0.012, 0.030, 0.030, z0=0) | " &
       "add(box(0.060, 0.060, 0.008, z0=0.028))")
     for ext in ["stl", "glb", "3mf", "step"]:
@@ -181,7 +181,7 @@ suite "drawingbadger-print CLI/MCP":
     let recheck = runCli(@["check", workDir / "oriented.stl",
       "--unit", "mm", "--json"], "")
     check recheck.code == 0
-    let multiPath = writeFixture("multi.drawingbadger",
+    let multiPath = writeFixture("multi.dbadger",
       "base = box(0.060, 0.040, 0.015, at=(-0.04, 0, 0), z0=0) | " &
       "mat(\"a\", color=(0.2,0.3,0.8))\n" &
       "modbox = box(0.020, 0.020, 0.010, at=(0.04, 0, 0), z0=0) | " &
@@ -236,10 +236,10 @@ suite "drawingbadger-print CLI/MCP":
     check scriptRes.code == 0
 
   test "MCP stdio tools and protocol boundaries":
-    let tPath = writeFixture("mcp_t.drawingbadger",
+    let tPath = writeFixture("mcp_t.dbadger",
       "p = box(0.012, 0.030, 0.030, z0=0) | " &
       "add(box(0.060, 0.060, 0.008, z0=0.028))")
-    let multiPath = writeFixture("mcp_multi.drawingbadger",
+    let multiPath = writeFixture("mcp_multi.dbadger",
       "base = box(0.04, 0.04, 0.01, at=(-0.03, 0, 0), z0=0) | " &
       "mat(\"a\", color=(0.2,0.4,0.9))\n" &
       "lid = box(0.04, 0.04, 0.01, at=(0.03, 0, 0), z0=0) | " &

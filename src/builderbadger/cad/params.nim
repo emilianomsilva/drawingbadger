@@ -1,5 +1,5 @@
 ## Bidirectional parametric schema extraction, bounded override evaluation, and
-## variant drift detection for `.drawingbadger` scripts.
+## variant drift detection for `.dbadger` scripts.
 ##
 ## Port of `drawingbadger-cad/src/params.rs`. Optional inline range annotations use
 ## standard Drawingbadger-Pipe `#` comments:
@@ -21,7 +21,7 @@ import ./[errors, rustfmt, script]
 const UnitNames = ["mm", "cm", "m", "in", "deg", "rad", "%", "count", "kg", "N"]
 
 type
-  ## Structured metadata for one top-level scalar parameter in a `.drawingbadger` script.
+  ## Structured metadata for one top-level scalar parameter in a `.dbadger` script.
   ParamSpec* = object
     name*: string
     label*: string
@@ -35,11 +35,11 @@ type
     line*: int
     drifted*: bool
 
-  ## Extracted parameter schema for a `.drawingbadger` script.
+  ## Extracted parameter schema for a `.dbadger` script.
   ParamSchema* = object
     params*: seq[ParamSpec]
 
-  ## Result of evaluating a `.drawingbadger` script with parameter overrides.
+  ## Result of evaluating a `.dbadger` script with parameter overrides.
   ParamEvalResult* = object
     schema*: ParamSchema
     rewrittenScript*: string
@@ -196,7 +196,7 @@ func inferDefaultRange(v: float): (float, float, float) =
   else:
     (-10.0, 10.0, 0.5)
 
-## Extract top-level literal numeric parameters from a `.drawingbadger` script.
+## Extract top-level literal numeric parameters from a `.dbadger` script.
 ##
 ## Only recognizes top-level assignments of the form `<ident> = <number>` (not
 ## expressions referencing other variables, not `_`-prefixed internal helpers,
@@ -280,7 +280,7 @@ func formatScalar(v: float): string =
     s = trimEndMatches(s, {'.'})
     s
 
-## Apply parameter overrides to a `.drawingbadger` script, validating declared bounds
+## Apply parameter overrides to a `.dbadger` script, validating declared bounds
 ## (if present) and returning the rewritten script plus an updated schema with
 ## `drifted` flags. Unknown names or out-of-bounds values raise
 ## `InvalidOptionError` so callers can preserve the last known good geometry.
@@ -359,7 +359,7 @@ proc applyParamOverrides*(
     rewritten.add('\n')
   (schema, rewritten)
 
-## Rewrite a `.drawingbadger` script with parameter overrides and evaluate it into a
+## Rewrite a `.dbadger` script with parameter overrides and evaluate it into a
 ## validated scene. `load()`/`import()` inside the script may only read under
 ## `roots` (empty = unrestricted).
 proc evalWithParamsWithRoots*(

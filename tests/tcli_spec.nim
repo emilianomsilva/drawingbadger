@@ -45,4 +45,4 @@ suite "CLI spec":
       discard specTopic("bogus")
       check false
     except DrawingbadgerError as e:
-      check e.msg == "unknown spec topic 'bogus' (valid: deform, curves, uv, remesh, scene)"
+      check e.msg == "unknown spec topic 'bogus' (valid: deform, curves, uv, remesh, scene, bim)"

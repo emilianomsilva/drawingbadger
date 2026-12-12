@@ -52,7 +52,7 @@ func toolsListJson*(): JsonNode =
     },
     {
       "name": "cad_cnc_check",
-      "description": "Audit CNC machinability (6 analytic checks: watertight, bore L/D, internal corners, thin walls, standard drills, setups) on .drawingbadger/.step/.glb/.obj/.stl or inline Drawingbadger-Pipe.",
+      "description": "Audit CNC machinability (6 analytic checks: watertight, bore L/D, internal corners, thin walls, standard drills, setups) on .dbadger/.step/.glb/.obj/.stl or inline Drawingbadger-Pipe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -80,11 +80,11 @@ func toolsListJson*(): JsonNode =
     },
     {
       "name": "cad_params",
-      "description": "Extract slider parameter schema from a .drawingbadger script, apply bounded overrides, compute variant drift, and optionally evaluate/export updated geometry.",
+      "description": "Extract slider parameter schema from a .dbadger script, apply bounded overrides, compute variant drift, and optionally evaluate/export updated geometry.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "input": {"type": "string", "description": "Path to .drawingbadger file or inline Drawingbadger-Pipe script"},
+          "input": {"type": "string", "description": "Path to .dbadger file or inline Drawingbadger-Pipe script"},
           "overrides": {"type": "object", "additionalProperties": {"type": "number"}},
           "enforce_bounds": {"type": "boolean"},
           "out": {"type": "string", "description": "Optional output path (.glb, .step, .3mf, .stl, .svg, .png)"},

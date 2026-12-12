@@ -7,6 +7,7 @@
 
 import std/[algorithm, json, math, options, os, strutils, tables]
 
+import ../bim/[ifc_export, meta]
 import ../core/[errors, export_opts, exporters, instancing, invariants, mesh,
   units, vecmath]
 import ./[ioerr, scenestate]
@@ -265,7 +266,7 @@ proc exportLast*(
     raise newException(
       ExportError,
       "operation failed: unsupported export extension '." & bare &
-        "' (supported: .glb, .obj, .stl, .3mf, .step, .blend)",
+        "' (supported: .glb, .obj, .stl, .3mf, .step, .blend, .ifc)",
     )
 
 # ---------------------------------------------------------------------------
@@ -334,7 +335,7 @@ proc exportScene*(
     raise newException(
       ExportError,
       "operation failed: unsupported scene export extension '." & bare &
-        "' (supported: .glb, .blend, .obj, .3mf, .stl, .step, .png, .svg)",
+        "' (supported: .glb, .blend, .obj, .3mf, .stl, .step, .png, .svg, .ifc)",
     )
   if parts.len == 0 and instances.len == 0:
     if bare == "glb":
@@ -368,3 +369,78 @@ proc exportScene*(
     raise newException(
       ExportError, "operation failed: " & bare & " scene export is not ported yet"
     )
+
+# ---------------------------------------------------------------------------
+# IFC export (BIM) — delegates to the standalone bim/ package; the core
+# B-rep exporters above are untouched.
+# ---------------------------------------------------------------------------
+
+proc bytesOfString(s: string): seq[byte] =
+  result = newSeqOfCap[byte](s.len)
+  for ch in s:
+    result.add byte(ch)
+
+proc bimPartOf(
+    name: string,
+    mesh: PolyMesh,
+    group: Option[string],
+    partAttrs: Table[string, Table[string, string]],
+): BimPart =
+  BimPart(
+    name: name,
+    mesh: mesh,
+    group: group,
+    attrs: partAttrs.getOrDefault(name),
+  )
+
+## BIM parts for a whole-scene IFC export: named parts in BTreeMap order
+## plus placed instances (prototype attrs), skipping `_` helpers.
+proc bimPartsForScene*(
+    parts: OrderedTable[string, PolyMesh],
+    instances: seq[InstanceEntry],
+    partAttrs: Table[string, Table[string, string]],
+    groups: Table[string, string],
+): seq[BimPart] =
+  for name in sortedPartNames(parts):
+    if name.startsWith("_"):
+      continue
+    let grp =
+      if groups.hasKey(name): some(groups[name]) else: none(string)
+    result.add bimPartOf(name, parts[name], grp, partAttrs)
+  for inst in instances:
+    if inst.name.startsWith("_"):
+      continue
+    result.add BimPart(
+      name: inst.name,
+      mesh: inst.trs.transformMesh(inst.mesh),
+      group: inst.group,
+      attrs: partAttrs.getOrDefault(inst.protoName),
+    )
+
+## Write a whole-scene IFC4 file via the bim/ exporter.
+proc writeIfcScene*(
+    parts: OrderedTable[string, PolyMesh],
+    instances: seq[InstanceEntry],
+    path: string,
+    unit: Unit,
+    partAttrs: Table[string, Table[string, string]],
+    groups: Table[string, string],
+) =
+  let bp = bimPartsForScene(parts, instances, partAttrs, groups)
+  writeOutputBytes(path, bytesOfString(exportIfc(bp, unit)), includeCreate = true)
+
+## Write a single-part IFC4 file (the last part) via the bim/ exporter.
+proc writeIfcLast*(
+    parts: OrderedTable[string, PolyMesh],
+    path: string,
+    unit: Unit,
+    partAttrs: Table[string, Table[string, string]],
+    groups: Table[string, string],
+) =
+  if parts.len == 0:
+    raise newException(ExportError, "scene has no parts to export")
+  let name = lastPartName(parts)
+  let grp =
+    if groups.hasKey(name): some(groups[name]) else: none(string)
+  let bp = @[bimPartOf(name, parts[name], grp, partAttrs)]
+  writeOutputBytes(path, bytesOfString(exportIfc(bp, unit)), includeCreate = true)

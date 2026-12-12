@@ -68,7 +68,7 @@ suite "parseCommon":
         "--raw-box", "--contact-tolerance", "0.5", "--report-disjoint",
         "--pivot", "base", "--smooth", "35", "--out", "a.glb", "--render",
         "p.png", "--draw", "d.svg", "--size", "256", "--view", "iso",
-        "x.drawingbadger",
+        "x.dbadger",
       ],
       cmdEval,
     )
@@ -90,7 +90,7 @@ suite "parseCommon":
     check o.drawPath == some("d.svg")
     check o.renderSize == 256
     check o.renderView == "iso"
-    check o.inFile == some("x.drawingbadger")
+    check o.inFile == some("x.dbadger")
 
   test "out routes by command":
     check parseCommon(@["render", "--out", "p.png"], cmdRender).renderPath == some("p.png")
@@ -146,8 +146,8 @@ suite "parseCommon":
   test "unknown flags and extra inputs":
     check parseErrorMsg(@["eval", "--bogus"]) ==
       "unknown flag '--bogus'. Run `drawingbadger --help`."
-    check parseErrorMsg(@["eval", "a.drawingbadger", "b.drawingbadger"]) ==
-      "unexpected extra input file 'b.drawingbadger' (only one script file is accepted)"
+    check parseErrorMsg(@["eval", "a.dbadger", "b.dbadger"]) ==
+      "unexpected extra input file 'b.dbadger' (only one script file is accepted)"
     check parseErrorMsg(@["eval", "--camera", "c.json"]) ==
       "unknown flag '--camera'. Run `drawingbadger --help`."
 
@@ -222,7 +222,7 @@ suite "parseSpec":
       discard parseSpec(@["spec", "--topic"])
       check false
     except CliError as e:
-      check e.msg == "--topic requires value (deform|curves|uv|remesh|scene)"
+      check e.msg == "--topic requires value (deform|curves|uv|remesh|scene|bim)"
     try:
       discard parseSpec(@["spec", "--bogus"])
       check false

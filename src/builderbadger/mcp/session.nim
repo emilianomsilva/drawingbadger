@@ -17,6 +17,7 @@
 
 import std/[algorithm, json, math, options, os, strutils, tables, times]
 
+import ../bim/[ifc_export, meta]
 import ../core/[errors, exporters, features, fs_roots, instancing, invariants, mesh, render, units]
 import ../core/scene as coreScene
 import ../lang/[pipe, scene, specs]
@@ -399,16 +400,16 @@ proc extOf(path: string): string =
   let e = splitFile(path).ext
   if e.len > 1: e[1..^1].toLowerAscii() else: ""
 
-const SingleExportExts = ["glb", "obj", "stl", "3mf", "step", "stp", "blend"]
-const SceneExportExts = ["glb", "blend", "obj", "3mf", "stl", "step", "stp", "png", "svg"]
+const SingleExportExts = ["glb", "obj", "stl", "3mf", "step", "stp", "blend", "ifc"]
+const SceneExportExts = ["glb", "blend", "obj", "3mf", "stl", "step", "stp", "png", "svg", "ifc"]
 
 proc unsupportedExtMsg(ext: string, isScene: bool): string =
   if isScene:
     "operation failed: unsupported scene export extension '." & ext &
-      "' (supported: .glb, .blend, .obj, .3mf, .stl, .step, .png, .svg)"
+      "' (supported: .glb, .blend, .obj, .3mf, .stl, .step, .png, .svg, .ifc)"
   else:
     "operation failed: unsupported export extension '." & ext &
-      "' (supported: .glb, .obj, .stl, .3mf, .step, .blend)"
+      "' (supported: .glb, .obj, .stl, .3mf, .step, .blend, .ifc)"
 
 proc bytesToString(bytes: seq[uint8]): string =
   result = newString(bytes.len)
@@ -541,6 +542,56 @@ proc wrapExportError(msg: string): ref DrawingbadgerError =
 proc elapsedMsSince(t0: float): string =
   formatFloat((epochTime() - t0) * 1000.0, ffDecimal, 2) & "ms]"
 
+proc bimPartsForScene(s: Session): seq[BimPart] =
+  ## BIM parts for IFC export from the language scene: named parts in
+  ## partNames order plus placed instances (prototype attrs), skipping
+  ## `_` helpers.
+  for name in s.scene.partNames():
+    if name.startsWith("_"):
+      continue
+    result.add BimPart(
+      name: name,
+      mesh: s.scene.parts[name].mesh,
+      group: s.scene.partGroup(name),
+      attrs: s.scene.getPartAttrs(name),
+    )
+  var protoNames: seq[string] = @[]
+  for protoName in s.scene.instances.keys:
+    protoNames.add protoName
+  protoNames.sort()
+  for protoName in protoNames:
+    var protoMesh: PolyMesh
+    if s.instanceProtos.hasKey(protoName):
+      protoMesh = s.instanceProtos[protoName]
+    elif s.scene.parts.hasKey(protoName):
+      protoMesh = s.scene.parts[protoName].mesh
+    else:
+      continue
+    for inst in s.scene.instances[protoName]:
+      if inst.name.startsWith("_"):
+        continue
+      result.add BimPart(
+        name: inst.name,
+        mesh: inst.trs.transformMesh(protoMesh),
+        group: inst.group,
+        attrs: s.scene.getPartAttrs(protoName),
+      )
+
+proc writeIfcText(s: var Session, p: string, parts: seq[BimPart]): int =
+  ## Export IFC text to `p`; returns byte count. Marks exported.
+  var text: string
+  try:
+    text = exportIfc(parts, s.scene.unit)
+  except CatchableError as e:
+    raise wrapExportError(e.msg)
+  try:
+    writeFile(p, text)
+  except IOError as e:
+    raise newException(DrawingbadgerError,
+      "ERR: operation failed: create " & p & ": " & rustIoText(p, e.msg))
+  s.markExported()
+  text.len
+
 proc exportSinglePath(
     s: var Session,
     p: string,
@@ -559,6 +610,14 @@ proc exportSinglePath(
   let core = s.toCoreScene()
 
   if isScene:
+    if ext == "ifc":
+      let bp = bimPartsForScene(s)
+      let byteLen = s.writeIfcText(p, bp)
+      return (
+        msg: "OK exported IFC scene '" & p & "' (" & $byteLen &
+          " bytes, parts=" & $bp.len & ")",
+        png: none(seq[byte]),
+      )
     if ext == "png":
       let t0 = epochTime()
       var bytes: seq[byte] = @[]
@@ -616,6 +675,24 @@ proc exportSinglePath(
   # extension is dispatched, like `Scene::export`.
   let chosen = resolveChosen(core, part)
 
+  if ext == "ifc":
+    var m: PolyMesh
+    try:
+      m = coreScene.mergedMesh(core, chosen)
+    except DrawingbadgerError as e:
+      raise wrapExportError(e.msg)
+    let nm = chosen.orDefault("drawingbadger_part")
+    var attrs: Table[string, string]
+    if chosen.isSome:
+      attrs = s.scene.getPartAttrs(chosen.get)
+    let grp =
+      if chosen.isSome: s.scene.partGroup(chosen.get) else: none(string)
+    let byteLen = s.writeIfcText(p, @[BimPart(
+      name: nm, mesh: m, group: grp, attrs: attrs)])
+    return (
+      msg: "OK exported IFC part '" & p & "' (" & $byteLen & " bytes)",
+      png: none(seq[byte]),
+    )
   if ext == "png":
     let t0 = epochTime()
     var bytes: seq[byte] = @[]

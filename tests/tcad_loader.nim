@@ -80,8 +80,8 @@ f -5 -4 -3 -2
 
   test "script loading evaluates through the lang layer":
     let dir = prep()
-    writeFile(dir / "part.drawingbadger", "units(\"mm\")\np = box(1, 2, 3)\n")
-    let loaded = loadCadPath(dir / "part.drawingbadger")
+    writeFile(dir / "part.dbadger", "units(\"mm\")\np = box(1, 2, 3)\n")
+    let loaded = loadCadPath(dir / "part.dbadger")
     check loaded.kind == lkScene
     check loaded.scene.partNames() == @["p"]
     check loaded.scene.unit == Unit.Millimeter
@@ -98,7 +98,7 @@ f -5 -4 -3 -2
       msg = e.msg
     check msg ==
       "unsupported input extension '.dxf' " &
-      "(supported: .drawingbadger, .step, .stp, .glb, .obj, .stl)"
+      "(supported: .dbadger, .step, .stp, .glb, .obj, .stl)"
 
   test "invalid mesh bytes surface as InvalidGeometryError":
     expect InvalidGeometryError:
@@ -107,7 +107,7 @@ f -5 -4 -3 -2
   test "script evaluation failures surface as LangError":
     var msg = ""
     try:
-      discard loadCadBytes("p = box(1, 2, 3) | nosuchop()\n", "drawingbadger")
+      discard loadCadBytes("p = box(1, 2, 3) | nosuchop()\n", "dbadger")
     except LangError as e:
       msg = e.msg
     check msg.contains("unknown pipeline op 'nosuchop'")

@@ -170,13 +170,13 @@ suite "lib":
     check abs(bb.size.y - 10.0) < 1e-6
     check abs(bb.size.z - 10.0) < 1e-6
 
-  test "file loading .drawingbadger with scale composition":
+  test "file loading .dbadger with scale composition":
     let dir = getTempDir() / ("tprint_lib_" & $getCurrentProcessId())
     createDir(dir)
     defer:
       removeDir(dir)
-    writeFile(dir / "box_m.drawingbadger", "b = box(0.04, 0.03, 0.02, z0=0)")
-    let loaded = loadInputPath(dir / "box_m.drawingbadger")
+    writeFile(dir / "box_m.dbadger", "b = box(0.04, 0.03, 0.02, z0=0)")
+    let loaded = loadInputPath(dir / "box_m.dbadger")
     let unit = loaded.resolveUnitsAndScale(umMeters, some(2.0))
     check abs(unit.scaleToMm - 2000.0) < 1e-9
     let mm = loaded.scaledToMm(unit.scaleToMm)

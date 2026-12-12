@@ -16,6 +16,27 @@ Verified with the test suites listed at the bottom.
 | `drawingbadger-server` | `src/drawingbadger_server.nim`, `src/builderbadger/server/` | ported; handler/transport differentials match the Rust oracle |
 | `drawingbadger-wasm` | `src/builderbadger/wasm/` | ported; `.wasm` artifact builds via `scripts/build_wasm.sh` (clang + wasm-ld + wasi-libc) and passes the Node host test (`tools/wasm_host_test.js`); all 29 exports present |
 
+## BIM module (post-parity addition)
+
+`src/builderbadger/bim/` is new functionality beyond the Rust port: it
+interprets generic per-part attributes (set with the `bim(...)` pipe op,
+stored by the language layer) and exports IFC4 files. The core B-rep
+kernel and its AP214 STEP exporter are untouched; the bim package only
+reads finished meshes.
+
+- Classes: IfcWall, IfcSlab, IfcColumn, IfcBeam, IfcDoor, IfcWindow,
+  IfcSpace, IfcFooting, IfcRoof, IfcCovering; untagged parts export as
+  IfcBuildingElementProxy.
+- Geometry: IfcFacetedBrep per element in absolute coordinates (mm),
+  deterministic GUIDs from hierarchy-path hashes, IfcMaterial associations
+  and basic Pset_*Common properties (LoadBearing, IsExternal, FireRating)
+  when set. User labels keep their original language (IFC `\X2\` escaping).
+- Surfaces: CLI `--out *.ifc` (single-part and `--scene`) and the MCP
+  `export` tool; `spec --topic bim` / MCP `inspect(topic="bim")` document
+  the metadata syntax. Worked example: `examples/residencia_pequena.dbadger`.
+- Script files use the `.dbadger` extension (loaders also accept legacy
+  `.sculta`).
+
 ## Module notes
 
 - `math.rs` → `core/vecmath.nim` (renamed so it does not shadow `std/math`).
@@ -63,7 +84,7 @@ Verified with the test suites listed at the bottom.
    range elsewhere.
 6. Legacy-compatibility spellings are kept in code on purpose: pre-rename
    GLB generator/yup detection (`core/importers.nim`), acceptance of the
-   legacy `.sculta` script extension alongside `.drawingbadger`
+   legacy `.sculta` script extension alongside `.dbadger`
    (`cad/loader.nim`, `print/lib.nim`), the Rust-generated STEP fixtures
    (`cad/fixtures/*.step`), and the oracle corpus path/extension in
    `tools/parity.nim`. Everything else is brand-free; differential tests
@@ -97,9 +118,9 @@ Development/test builds keep Nim's debug profile on purpose.
 ## Verification
 
 - `nimble test` runs every `tests/t*.nim` file as its own binary:
-  **69 files, 1,010 checks, all passing** — core 397 (incl. legacy
-  suites), lang 124, cli 79, mcp 82, cad 168, print 78, server 44,
-  wasm 38.
+  **71 files, 1,050 checks, all passing** — core 397 (incl. legacy
+  suites), lang 131, cli 79, mcp 82, cad 168, print 78, server 44,
+  wasm 38, bim 33.
 - `nimble smoke` runs the fast aggregate suite (`tests/all_tests.nim`).
 - `nimble parity` runs the differential harness against the Rust
   reference: **31/31 fixtures pass**, with and without `--ignore-text`.

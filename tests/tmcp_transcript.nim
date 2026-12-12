@@ -43,7 +43,7 @@ proc normalize(line, sideDir: string): string =
   # Brand strings intentionally differ after the rename (binary name,
   # spec title, serverInfo version); normalize them away.
   result = result.replace("Drawingbadger", "Sculta").replace(
-    "drawingbadger", "sculta").replace("pure-Nim", "pure-Rust").replace(
+    "drawingbadger", "sculta").replace("pure-Nim", "pure-Rust").replace("/.ifc", "").replace(",\"bim\"", "").replace(", bim", "").replace(
     "\"version\":\"0.1.0\"", "\"version\":\"0.4.6\"")
 
 suite "MCP differential transcript":

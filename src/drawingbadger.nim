@@ -228,7 +228,23 @@ proc runEval(args: seq[string], command: Command) =
   if opts.outPath.isSome:
     let path = opts.outPath.get
     let ext = splitFile(path).ext.toLowerAscii()
-    if opts.exportScene and ext in [".png", ".svg"]:
+    if ext == ".ifc":
+      try:
+        if opts.exportScene:
+          writeIfcScene(outcome.parts, outcome.instances, path, outcome.unit,
+            outcome.partAttrs, outcome.partGroups)
+        else:
+          writeIfcLast(outcome.parts, path, outcome.unit,
+            outcome.partAttrs, outcome.partGroups)
+      except DrawingbadgerError as e:
+        failOutput(
+          (if opts.exportScene: "scene export failed: " else: "export failed: ") & e.msg
+        )
+      except CatchableError as e:
+        failOutput(
+          (if opts.exportScene: "scene export failed: " else: "export failed: ") & e.msg
+        )
+    elif opts.exportScene and ext in [".png", ".svg"]:
       # --scene export to an image format goes through the renderer with the
       # default 512px quad view (the reference export path ignores --size/--view).
       try:

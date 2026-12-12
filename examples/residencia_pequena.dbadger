@@ -1,0 +1,50 @@
+# Small single-storey house (Brazilian residential construction).
+# English comments; part/storey/room labels are the author's own (kept verbatim on export).
+# Units: millimetres. Walls: external masonry 200 mm, internal partition 150 mm.
+units("mm")
+
+# Foundations: isolated footings (sapatas) under the four corner columns
+sapata_1 = box(1400, 1400, 600) | translate(-3200, -4200, 300) | bim(ifc="IfcFooting", storey="Térreo", material="Concreto armado")
+sapata_2 = box(1400, 1400, 600) | translate(3200, -4200, 300) | bim(ifc="IfcFooting", storey="Térreo", material="Concreto armado")
+sapata_3 = box(1400, 1400, 600) | translate(-3200, 4200, 300) | bim(ifc="IfcFooting", storey="Térreo", material="Concreto armado")
+sapata_4 = box(1400, 1400, 600) | translate(3200, 4200, 300) | bim(ifc="IfcFooting", storey="Térreo", material="Concreto armado")
+
+# Ground slab (laje de piso) over the footings, top at z=800
+laje_piso = box(8000, 10000, 200) | translate(0, 0, 700) | bim(ifc="IfcSlab", storey="Térreo", material="Concreto armado")
+
+# Corner columns (concrete frame), floor to wall top
+pilar_1 = box(200, 200, 2600) | translate(-3400, -4400, 2100) | bim(ifc="IfcColumn", storey="Térreo", material="Concreto armado")
+pilar_2 = box(200, 200, 2600) | translate(3400, -4400, 2100) | bim(ifc="IfcColumn", storey="Térreo", material="Concreto armado")
+pilar_3 = box(200, 200, 2600) | translate(-3400, 4400, 2100) | bim(ifc="IfcColumn", storey="Térreo", material="Concreto armado")
+pilar_4 = box(200, 200, 2600) | translate(3400, 4400, 2100) | bim(ifc="IfcColumn", storey="Térreo", material="Concreto armado")
+
+# External walls (floor 800 to ceiling 3400)
+parede_fundos = box(7000, 200, 2600) | translate(0, 4400, 2100) | bim(ifc="IfcWall", storey="Térreo", material="Alvenaria de vedação", load_bearing=true, is_external=true)
+parede_esquerda = box(200, 9000, 2600) | translate(-3400, 0, 2100) | bim(ifc="IfcWall", storey="Térreo", material="Alvenaria de vedação", load_bearing=true, is_external=true)
+
+# Front wall with a 900 mm door opening (boolean cut)
+_void_porta = box(900, 400, 2100) | translate(1000, -4400, 1850)
+parede_frente = box(7000, 200, 2600) | translate(0, -4400, 2100) | cut(_void_porta) | bim(ifc="IfcWall", storey="Térreo", material="Alvenaria de vedação", load_bearing=true, is_external=true)
+porta_entrada = box(880, 40, 2080) | translate(1000, -4420, 1840) | bim(ifc="IfcDoor", storey="Térreo", material="Madeira")
+
+# Right wall with a 1500x1200 window opening (sill 1000 mm above floor)
+_void_janela = box(400, 1500, 1200) | translate(3400, 0, 2400)
+parede_direita = box(200, 9000, 2600) | translate(3400, 0, 2100) | cut(_void_janela) | bim(ifc="IfcWall", storey="Térreo", material="Alvenaria de vedação", load_bearing=true, is_external=true)
+janela_sala = box(40, 1480, 1180) | translate(3400, 0, 2400) | bim(ifc="IfcWindow", storey="Térreo", material="Alumínio e vidro")
+
+# Internal partition between living area and bedrooms
+parede_interna = box(150, 3400, 2600) | translate(0, 2700, 2100) | bim(ifc="IfcWall", storey="Térreo", material="Alvenaria de vedação", load_bearing=false, is_external=false)
+
+# Ridge beam along the roof peak
+viga_cumeeira = box(150, 9000, 200) | translate(0, 0, 3550) | bim(ifc="IfcBeam", storey="Térreo", material="Concreto armado")
+
+# Gable roof, 30 degrees: two sloped structural panels plus tile covering layers
+telhado_esq = box(4504, 9800, 100) | rotate(0, -30, 0) | translate(-1950, 0, 4526) | bim(ifc="IfcRoof", storey="Térreo", material="Estrutura de madeira", roof_type="GABLE")
+telhado_dir = box(4504, 9800, 100) | rotate(0, 30, 0) | translate(1950, 0, 4526) | bim(ifc="IfcRoof", storey="Térreo", material="Estrutura de madeira", roof_type="GABLE")
+cobertura_esq = box(4504, 9800, 40) | rotate(0, -30, 0) | translate(-1950, 0, 4600) | bim(ifc="IfcCovering", storey="Térreo", material="Telha cerâmica", covering_type="ROOFING")
+cobertura_dir = box(4504, 9800, 40) | rotate(0, 30, 0) | translate(1950, 0, 4600) | bim(ifc="IfcCovering", storey="Térreo", material="Telha cerâmica", covering_type="ROOFING")
+
+# Room volumes (spaces)
+sala = box(6600, 5400, 2600) | translate(0, -1800, 2100) | bim(ifc="IfcSpace", storey="Térreo", name="Sala e Cozinha")
+quarto = box(3200, 3200, 2600) | translate(-1700, 2700, 2100) | bim(ifc="IfcSpace", storey="Térreo", name="Quarto")
+banheiro = box(3200, 3200, 2600) | translate(1700, 2700, 2100) | bim(ifc="IfcSpace", storey="Térreo", name="Banheiro")

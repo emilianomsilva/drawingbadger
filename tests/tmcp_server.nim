@@ -393,7 +393,7 @@ suite "MCP export":
     let badExt = st.call(4, "export", %*{"path": dir / "a.xyz"})
     check badExt.isToolError
     check badExt.toolText ==
-      "ERR: operation failed: unsupported export extension '.xyz' (supported: .glb, .obj, .stl, .3mf, .step, .blend)"
+      "ERR: operation failed: unsupported export extension '.xyz' (supported: .glb, .obj, .stl, .3mf, .step, .blend, .ifc)"
     let unknown = st.call(5, "export", %*{"path": dir / "a.stl", "part": "missing"})
     check unknown.isToolError
     check unknown.toolText == "ERR: unknown part 'missing' (existing parts: a)"

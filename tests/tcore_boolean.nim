@@ -280,7 +280,7 @@ suite "boolean overlap":
     check i8.faces == 1078
     check abs(i8.volume - 29.71906993629682) < 1e-12
 
-    # 20 holes (bench/csg/plate20_batch.drawingbadger): five batch groups, every one
+    # 20 holes (bench/csg/plate20_batch.dbadger): five batch groups, every one
     # localized. Pins the exact reference topology and tag histogram; the
     # pre-fix port drifted to V=1335 F=2746 because the assembly cleanup
     # skipped delaunay flips after an earlier stage had already reported a

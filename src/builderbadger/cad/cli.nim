@@ -81,7 +81,7 @@ proc printHelp() =
   cliOut.writeLine "  drawingbadger-cad cnc-check <file.(drawingbadger|step|glb|obj|stl)> [--machine 3axis|5axis|lathe] [--material alu6061|steel304|brass360|delrin] [--min-endmill-r <mm>] [--scale <f64>] [--json]"
   cliOut.writeLine "  drawingbadger-cad fit <nominal_mm> <hole_band> <shaft_band> [--json]"
   cliOut.writeLine "  drawingbadger-cad hardware [<M2..M12>] [--json]"
-  cliOut.writeLine "  drawingbadger-cad params <script.drawingbadger> [--set <name>=<val>]... [--no-bounds] [--out <path>] [--view <v>] [--size <px>] [--json]"
+  cliOut.writeLine "  drawingbadger-cad params <script.dbadger> [--set <name>=<val>]... [--no-bounds] [--out <path>] [--view <v>] [--size <px>] [--json]"
   cliOut.writeLine "  drawingbadger-cad probe <file.(drawingbadger|step|glb|obj|stl)> --point <x,y,z> [--part <name>] [--json]"
   cliOut.writeLine "  drawingbadger-cad --mcp [--root DIR]...   (or DRAWINGBADGER_MCP_ROOT=DIR[:DIR]) limit MCP file access to DIR"
   cliOut.writeLine "  drawingbadger-cad --version"
@@ -463,7 +463,7 @@ proc cmdParams(args: seq[string]): int =
         raise usageErr("unexpected argument '" & args[i] & "'")
     inc i
   if not haveInput:
-    raise usageErr("missing <script.drawingbadger>")
+    raise usageErr("missing <script.dbadger>")
   var script: string
   try:
     script = readFile(input)

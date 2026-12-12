@@ -1,7 +1,7 @@
 ## Input loading and scene export for the CAD companion crate.
 ##
 ## Port of `drawingbadger-cad/src/lib.rs` on top of the kernel `Scene`:
-## `.drawingbadger`/`.step`/`.stp`/`.glb`/`.obj`/`.stl` inputs and scene export back
+## `.dbadger`/`.step`/`.stp`/`.glb`/`.obj`/`.stl` inputs and scene export back
 ## to `.glb`/`.step`/`.3mf`/`.stl`/`.obj`/`.svg`/`.png`.
 
 import std/[os, strutils]
@@ -84,7 +84,7 @@ proc loadCadBytesWithRoots*(
       meshInput(importMeshBytes(stringToBytes(bytes), ext))
     except DrawingbadgerError as e:
       raise newException(InvalidGeometryError, e.msg)
-  of "drawingbadger", "sculta", "":
+  of "drawingbadger", "dbadger", "sculta", "":
     let utf8Err = rustUtf8Error(bytes)
     if utf8Err.len > 0:
       raise newException(LangError, "non-UTF8 Drawingbadger script: " & utf8Err)
@@ -96,14 +96,14 @@ proc loadCadBytesWithRoots*(
     raise newException(
       InvalidOptionError,
       "unsupported input extension '." & other &
-        "' (supported: .drawingbadger, .step, .stp, .glb, .obj, .stl)",
+        "' (supported: .dbadger, .step, .stp, .glb, .obj, .stl)",
     )
 
 ## Load geometry from raw bytes given a file extension (unrestricted).
 proc loadCadBytes*(bytes: string, ext: string): LoadedCadInput =
   loadCadBytesWithRoots(bytes, ext, @[])
 
-## Load a `.drawingbadger`, `.step`/`.stp`, `.glb`, `.obj`, or `.stl` file from disk,
+## Load a `.dbadger`, `.step`/`.stp`, `.glb`, `.obj`, or `.stl` file from disk,
 ## restricting reads to `roots`.
 proc loadCadPathWithRoots*(path: string, roots: seq[string]): LoadedCadInput =
   # Rust maps a root refusal to `CadError::Io(PermissionDenied, msg)`.

@@ -160,12 +160,12 @@ suite "CLI driver":
 
   test "missing script file":
     block:
-      let r = runCli(@["eval", workDir / "missing.drawingbadger"], "")
+      let r = runCli(@["eval", workDir / "missing.dbadger"], "")
       check r.code == 1
       check r.stdout == ""
       check r.stderr.startsWith("ERR: cannot read ")
     block:
-      let r = runCli(@["eval", "--json", workDir / "missing.drawingbadger"], "")
+      let r = runCli(@["eval", "--json", workDir / "missing.dbadger"], "")
       check r.code == 1
       check r.stderr == ""
       check r.stdout.contains("cannot read")
@@ -284,7 +284,7 @@ suite "CLI driver":
 
   test "non-UTF-8 inputs match Rust handling":
     block:
-      let badPath = workDir / "bad-utf8.drawingbadger"
+      let badPath = workDir / "bad-utf8.dbadger"
       writeFile(badPath, "a = box(1,1,1)\n\xFF\xFE\n")
       let r = runCli(@["eval", badPath], "")
       check r.code == 1

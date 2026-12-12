@@ -338,7 +338,7 @@ proc parseSpec*(args: seq[string]): SpecOptions =
       i += 2
     of "--topic", "-t":
       if i + 1 >= args.len:
-        usageError("--topic requires value (deform|curves|uv|remesh|scene)")
+        usageError("--topic requires value (deform|curves|uv|remesh|scene|bim)")
       result.topic = some(args[i + 1])
       i += 2
     of "--gbnf":

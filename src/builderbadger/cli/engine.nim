@@ -41,6 +41,8 @@ type
     exportSmoothDeg*: Option[float]
     ## Part hierarchy paths set by `group(...)`.
     partGroups*: Table[string, string]
+    ## Per-part BIM attributes set by `bim(...)` (empty for untagged parts).
+    partAttrs*: Table[string, Table[string, string]]
     ## Placed instances whose prototype mesh is recoverable from a part.
     instances*: seq[InstanceEntry]
     ## Number of instance sets (prototypes) in the scene.
@@ -86,6 +88,7 @@ proc evaluateScript*(src: string, settings: EvalSettings): EvalOutcome =
   result.exportPivot = sc.exportSettings.pivot
   result.exportSmoothDeg = sc.exportSettings.smoothDeg
   result.partGroups = sc.partGroups
+  result.partAttrs = sc.partAttrs
   result.parts = initOrderedTable[string, PolyMesh]()
   for name, entry in sc.parts:
     result.parts[name] = entry.mesh

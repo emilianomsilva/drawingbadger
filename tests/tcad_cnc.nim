@@ -1,7 +1,7 @@
 ## CNC machinability DFM audit.
 ##
 ## Golden summaries captured from the Rust reference
-## `drawingbadger-cad cnc-check <script>.drawingbadger --json` for the same geometry built
+## `drawingbadger-cad cnc-check <script>.dbadger --json` for the same geometry built
 ## here with core primitives + CSG.
 
 import std/[math, options, strutils, unittest]

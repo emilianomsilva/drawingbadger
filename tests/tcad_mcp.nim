@@ -306,7 +306,7 @@ suite "MCP filesystem roots":
     let tet = "v 0 0 0\nv 10 0 0\nv 0 10 0\nv 0 0 10\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n"
     writeFile(root / "tet.obj", tet)
     writeFile(outside / "tet.obj", tet)
-    writeFile(outside / "part.drawingbadger", "p = box(10, 10, 10)\n")
+    writeFile(outside / "part.dbadger", "p = box(10, 10, 10)\n")
     writeFile(outside / "part.step", "ISO-10303-21;\nEND-ISO-10303-21;\n")
     let roots = @[canonicalPath(root)]
     let script = "p = box(10, 10, 10)"
@@ -314,7 +314,7 @@ suite "MCP filesystem roots":
     let refused = [
       call("cad_params", %*{"input": script, "out": outside / "a.glb"}, roots),
       call("cad_params", %*{"input": script, "out": root / "../outside/b.glb"}, roots),
-      call("cad_params", %*{"input": outside / "part.drawingbadger", "out": root / "c.glb"}, roots),
+      call("cad_params", %*{"input": outside / "part.dbadger", "out": root / "c.glb"}, roots),
       call("cad_import_step", %*{"input": outside / "part.step", "out": root / "d.glb"}, roots),
       call("cad_import_step", %*{"input": "ISO-10303-21;\nEND-ISO-10303-21;", "out": outside / "e.glb"}, roots),
       call("cad_inspect_step", %*{"input": outside / "part.step"}, roots),
@@ -343,7 +343,7 @@ suite "MCP filesystem roots":
     for _, f in walkDir(outside):
       outsideFiles.add(extractFilename(f))
     outsideFiles.sort()
-    check outsideFiles == @["part.drawingbadger", "part.step", "tet.obj"]
+    check outsideFiles == @["part.dbadger", "part.step", "tet.obj"]
     var rootEntries = 0
     for _ in walkDir(root):
       inc rootEntries

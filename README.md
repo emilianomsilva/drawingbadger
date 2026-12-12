@@ -9,8 +9,8 @@ Licensed under GPL-3.0-or-later, like the original.
 
 ## Status
 
-All eight Rust crates are ported to Nim and covered by tests (69 test
-files, 1,010 checks via `nimble test`). The differential parity harness
+All eight Rust crates are ported to Nim and covered by tests (71 test
+files, 1,050 checks via `nimble test`). The differential parity harness
 passes 31/31 fixtures against the Rust reference binary. The
 `drawingbadger-wasm` artifact builds to `build/drawingbadger.wasm` via
 `scripts/build_wasm.sh` (clang + wasm-ld + wasi-libc) and passes the
@@ -40,6 +40,7 @@ src/builderbadger/mcp/    MCP server surface (entry: src/drawingbadger_mcp.nim)
 src/builderbadger/cad/    CAD surface: STEP import, CNC DFM, fits, params
 src/builderbadger/print/  3D-print DFM, orientation, 3MF/STEP export
 src/builderbadger/server/ HTTP server surface (entry: src/drawingbadger_server.nim)
+src/builderbadger/bim/    BIM metadata interpretation + IFC4 export
 src/builderbadger/wasm/   wasm C-ABI/JS bindings over lang+core sessions
 tests/                    unit + differential tests
 tools/parity.nim          reference-vs-candidate differential harness
@@ -50,12 +51,35 @@ references/sculta-main/   read-only Rust oracle
 
 | Binary | Entry point | Purpose |
 |---|---|---|
-| `drawingbadger` | `src/drawingbadger.nim` | CLI: `eval` / `lint` / `render` / `draw` / `inspect` / `spec` for Drawingbadger-Pipe scripts |
+| `drawingbadger` | `src/drawingbadger.nim` | CLI: `eval` / `lint` / `render` / `draw` / `inspect` / `spec` for `.dbadger` scripts; exports GLB/OBJ/STL/3MF/STEP/BLEND and IFC (BIM) |
 | `drawingbadger-mcp` | `src/drawingbadger_mcp.nim` | Stdio MCP server with `eval`, `inspect`, `tx`, `export` tools |
 | `drawingbadger-print` | `src/drawingbadger_print.nim` | 3D-print DFM audit, orientation, `.3mf`/`.step` export; own `--mcp` mode |
 | `drawingbadger-server` | `src/drawingbadger_server.nim` | HTTP service: `GET /health`, `GET /spec`, `POST /v1/eval`, `POST /v1/process` |
 | `drawingbadger-cad` | `src/builderbadger/cad/cli.nim` | CAD CLI + MCP: STEP import, CNC DFM, ISO fits, parametric schemas, spatial probing |
 | `drawingbadger.wasm` | `src/builderbadger/wasm/` | WebAssembly reactor module (C ABI, 29 `drawingbadger_*` exports); see below |
+
+## BIM / IFC export
+
+Tag parts with the `bim(...)` pipe op and export `.ifc` (IFC4, geometry in
+millimetres, deterministic GUIDs and storey hierarchy):
+
+```
+units("mm")
+parede = box(4000, 200, 2600) | bim(ifc="IfcWall", storey="Ground", material="Concrete")
+```
+
+```bash
+drawingbadger eval --scene --out model.ifc model.dbadger
+drawingbadger spec --topic bim   # full class/kwarg reference
+```
+
+Supported classes: IfcWall, IfcSlab, IfcColumn, IfcBeam, IfcDoor, IfcWindow,
+IfcSpace, IfcFooting, IfcRoof, IfcCovering (untagged parts export as
+IfcBuildingElementProxy). See `examples/residencia_pequena.dbadger` for a
+complete small-house model. The MCP `export` tool accepts `.ifc` paths too.
+
+Script files use the `.dbadger` extension; loaders also accept the legacy
+`.sculta` spelling.
 
 ## Environment variables
 
@@ -69,7 +93,7 @@ references/sculta-main/   read-only Rust oracle
 ## Build and test
 
 ```bash
-nimble test          # unit + differential test suite (69 files, 1010 checks)
+nimble test          # unit + differential test suite (71 files, 1050 checks)
 nimble parity        # run the corpus through ref and candidate binaries
 nimble release       # optimized binaries into build/release/
 ```

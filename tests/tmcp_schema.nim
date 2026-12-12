@@ -9,7 +9,7 @@ proc normalizeBrand(s: string): string =
   ## Brand strings intentionally differ after the rename (binary name,
   ## spec title, version); normalize them away for oracle comparisons.
   result = s.replace("Drawingbadger", "Sculta").replace(
-    "drawingbadger", "sculta").replace("pure-Nim", "pure-Rust").replace(
+    "drawingbadger", "sculta").replace("pure-Nim", "pure-Rust").replace("/.ifc", "").replace(",\"bim\"", "").replace(", bim", "").replace(
     "\"version\":\"0.1.0\"", "\"version\":\"0.4.6\"").replace(
     "\"version\": \"0.1.0\"", "\"version\": \"0.4.6\"")
 
@@ -22,6 +22,10 @@ proc normalizeBrandJson(node: JsonNode): JsonNode =
   of JArray:
     result = newJArray()
     for item in node.elems:
+      # The post-rename "bim" spec topic is ours alone; drop it when
+      # comparing against the Rust reference schema.
+      if item.kind == JString and item.getStr() == "bim":
+        continue
       result.add normalizeBrandJson(item)
   of JString:
     result = newJString(normalizeBrand(node.getStr()))
@@ -94,7 +98,7 @@ suite "MCP tool schemas":
     var topics: seq[string] = @[]
     for t in topic["enum"].items:
       topics.add t.getStr()
-    check topics == @["deform", "curves", "uv", "normals", "remesh", "scene"]
+    check topics == @["deform", "curves", "uv", "normals", "remesh", "scene", "bim"]
     check topic["description"].getStr() == "Spec topic."
     check inspect["inputSchema"]["properties"]["lint"]["type"].getStr() == "boolean"
     check not inspect["inputSchema"].hasKey("required")
@@ -112,7 +116,7 @@ suite "MCP tool schemas":
   test "export schema":
     let ex = findTool(toolsSchema(), "export")
     check ex["description"].getStr() ==
-      "Export .glb/.step/.3mf/.stl/.obj/.svg/.blend/.png (PNGs return inline)."
+      "Export .glb/.step/.3mf/.stl/.obj/.svg/.blend/.png/.ifc (PNGs return inline)."
     let props = ex["inputSchema"]["properties"]
     check props["paths"]["type"].getStr() == "array"
     check props["paths"]["items"]["type"].getStr() == "string"
@@ -200,5 +204,5 @@ suite "MCP tool schemas":
       # Brand strings intentionally differ after the rename; normalize
       # them away so the comparison still validates topic content.
       let gotNorm = got.replace("Drawingbadger", "Sculta").replace(
-        "drawingbadger", "sculta").replace("pure-Nim", "pure-Rust")
+        "drawingbadger", "sculta").replace("pure-Nim", "pure-Rust").replace("/.ifc", "").replace(",\"bim\"", "").replace(", bim", "")
       check gotNorm == expected

@@ -183,7 +183,7 @@ suite "CAD CLI":
     check fitCode == 2
     check fitErr.contains("invalid nominal diameter '2_0'")
     createDir(tmpDir)
-    let scriptPath = tmpDir / "setbad.drawingbadger"
+    let scriptPath = tmpDir / "setbad.dbadger"
     writeFile(scriptPath, "width = 50.0\npart = box(width, 10, 2)\n")
     let (setCode, _, setErr) =
       runCli(["params", scriptPath, "--set", "width=abc"])
@@ -192,7 +192,7 @@ suite "CAD CLI":
 
   test "params schema text golden":
     createDir(tmpDir)
-    let scriptPath = tmpDir / "flange.drawingbadger"
+    let scriptPath = tmpDir / "flange.dbadger"
     writeFile(scriptPath, """
 units("mm")
 width = 50.0    # [20..120, step=1] mm: Outer flange width
@@ -218,7 +218,7 @@ flange = box(width, 30, thick) | cut(cyl(bore_r, thick * 2, segs=32))
 
   test "params JSON schema golden":
     createDir(tmpDir)
-    let scriptPath = tmpDir / "simple.drawingbadger"
+    let scriptPath = tmpDir / "simple.dbadger"
     writeFile(scriptPath, "width = 50.0 # [20..120, step=1] mm: Outer width\n")
     let (code, text, _) = runCli(["params", scriptPath, "--json"])
     check code == 0
@@ -231,7 +231,7 @@ flange = box(width, 30, thick) | cut(cyl(bore_r, thick * 2, segs=32))
 
   test "params out-of-bounds override is a usage error":
     createDir(tmpDir)
-    let scriptPath = tmpDir / "simple.drawingbadger"
+    let scriptPath = tmpDir / "simple.dbadger"
     writeFile(scriptPath, "width = 50.0 # [20..120, step=1] mm: Outer width\n")
     let (code, _, err) =
       runCli(["params", scriptPath, "--set", "width=250"])
@@ -240,7 +240,7 @@ flange = box(width, 30, thick) | cut(cyl(bore_r, thick * 2, segs=32))
 
   test "params with overrides evaluates and exports":
     createDir(tmpDir)
-    let scriptPath = tmpDir / "eval.drawingbadger"
+    let scriptPath = tmpDir / "eval.dbadger"
     writeFile(scriptPath, "width = 50.0 # [20..120, step=1] mm: Width\npart = box(width, 10, 2)\n")
     let outPath = tmpDir / "eval.glb"
     removeFile(outPath)
@@ -257,15 +257,15 @@ flange = box(width, 30, thick) | cut(cyl(bore_r, thick * 2, segs=32))
 
   test "params --no-bounds accepts an out-of-range override":
     createDir(tmpDir)
-    let scriptPath = tmpDir / "eval.drawingbadger"
+    let scriptPath = tmpDir / "eval.dbadger"
     writeFile(scriptPath, "width = 50.0 # [20..120, step=1] mm: Width\npart = box(width, 10, 2)\n")
     let (code, _, _) = runCli([
       "params", scriptPath, "--set", "width=250", "--no-bounds"])
     check code == 0
 
-  test "cnc-check on a evaluated .drawingbadger script":
+  test "cnc-check on a evaluated .dbadger script":
     createDir(tmpDir)
-    let scriptPath = tmpDir / "plate.drawingbadger"
+    let scriptPath = tmpDir / "plate.dbadger"
     writeFile(scriptPath, "units(\"mm\")\nplate = box(60, 40, 10) | cut(cyl(5.0, 20, segs=32))\n")
     let (code, text, _) = runCli(["cnc-check", scriptPath])
     check code == 0

@@ -776,7 +776,7 @@ proc looksLikeFilePath*(input: string): bool =
   let extOpt = pathExtensionRust(trimmed)
   if extOpt.isSome:
     let e = extOpt.get.toLowerAscii()
-    if e in ["drawingbadger", "sculta", "stl", "obj", "glb", "3mf", "step", "stp"]:
+    if e in ["drawingbadger", "dbadger", "sculta", "stl", "obj", "glb", "3mf", "step", "stp"]:
       return true
   if trimmed.startsWith("/") or trimmed.startsWith("./") or
       trimmed.startsWith("../") or trimmed.startsWith("~/"):
@@ -836,7 +836,7 @@ proc loadInputPathWithRoots*(
   let stemRaw = fileStemRust(pathOrStdin)
   let stem = if stemRaw.len > 0: stemRaw else: "drawingbadger_part"
   case ext
-  of "drawingbadger", "sculta":
+  of "drawingbadger", "dbadger", "sculta":
     let src = readFileText(pathOrStdin)
     loadDrawingbadgerScriptWithRoots(src, stem, roots)
   of "stl", "obj", "glb":
@@ -847,7 +847,7 @@ proc loadInputPathWithRoots*(
       # Mirror Rust: `std::fs::metadata(path)?` surfaces the IO error.
       ioError(rustIoReasonText(2))
     exportError("unsupported input format '" & pathOrStdin &
-      "' (supported: .drawingbadger, .stl, .obj, .glb)")
+      "' (supported: .dbadger, .stl, .obj, .glb)")
 
 proc loadInputPath*(pathOrStdin: string): LoadedInput =
   loadInputPathWithRoots(pathOrStdin, @[])

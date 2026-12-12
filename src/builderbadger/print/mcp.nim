@@ -36,7 +36,7 @@ proc toolsListJson*(): JsonNode =
   %*[
     {
       "name": "print_check",
-      "description": "Audit 3D printability (9 DFM checks) on .drawingbadger/.stl/.obj/.glb or Drawingbadger-Pipe script; optional heatmap PNG.",
+      "description": "Audit 3D printability (9 DFM checks) on .dbadger/.stl/.obj/.glb or Drawingbadger-Pipe script; optional heatmap PNG.",
       "inputSchema": {
         "type": "object",
         "properties": {

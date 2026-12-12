@@ -55,7 +55,7 @@ suite "server routing":
     let resp = routeRequest("GET", "/spec?topic=NOPE", @[], 1)
     check resp.status == 400
     check bodyJson(resp)["error"].getStr() ==
-      "unknown spec topic 'nope' (valid: deform, curves, uv, remesh, scene)"
+      "unknown spec topic 'nope' (valid: deform, curves, uv, remesh, scene, bim)"
 
   test "unknown_route_uses_full_target":
     let resp = routeRequest("DELETE", "/health?x=1", @[], 1)

@@ -7,7 +7,7 @@ import std/json
 import ../lang/specs
 
 const EvalViews* = ["quad", "front", "back", "right", "left", "top", "iso"]
-const InspectTopics* = ["deform", "curves", "uv", "normals", "remesh", "scene"]
+const InspectTopics* = ["deform", "curves", "uv", "normals", "remesh", "scene", "bim"]
 
 ## The `eval` tool: run Drawingbadger-Pipe transactionally, optionally export in the
 ## same turn.
@@ -73,7 +73,7 @@ proc txToolSchema(): JsonNode =
 proc exportToolSchema(): JsonNode =
   %*{
     "name": "export",
-    "description": "Export .glb/.step/.3mf/.stl/.obj/.svg/.blend/.png (PNGs return inline).",
+    "description": "Export .glb/.step/.3mf/.stl/.obj/.svg/.blend/.png/.ifc (PNGs return inline).",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -8,7 +8,7 @@ drawingbadger lint [--unit UNIT] [--profile general|mechanical|print] [--strict|
 drawingbadger render [--scene] [--no-fs] [--allow-import-dir DIR] [--size 512] [--view quad|front|back|right|left|top|iso] --out preview.png [file|-]
 drawingbadger draw [--scene] [--no-fs] [--allow-import-dir DIR] --out blueprint.svg [file|-]
 drawingbadger inspect [--unit m|cm|mm|um|in|ft] [--yup|--no-yup] [--json] <file.(glb|obj|stl)>
-drawingbadger spec [--dialect pipe|compact] [--topic deform|curves|uv|remesh|scene] [--gbnf]
+drawingbadger spec [--dialect pipe|compact] [--topic deform|curves|uv|remesh|scene|bim] [--gbnf]
 drawingbadger version | --version | -V
 drawingbadger --help
 
@@ -32,8 +32,8 @@ and ortho_height or fov_y_degrees)
 --smooth DEG          Default auto-smooth angle for parts that never call smooth()/flat() (0 = flat)
 
 EXAMPLES:
-drawingbadger eval --scene --out scene.glb --render preview.png scene.drawingbadger
-drawingbadger spec --topic deform     # also: curves, uv, remesh, scene
+drawingbadger eval --scene --out scene.glb --render preview.png scene.dbadger
+drawingbadger spec --topic deform     # also: curves, uv, remesh, scene, bim
 
 EXIT CODES:
 0  Success
