@@ -774,3 +774,4 @@ proc scultaSessionFeatures*(id: uint32, part: string): uint32 =
     setOkStr(toJsonString(payload))
   except CatchableError as e:
     setErr(e.msg)
+

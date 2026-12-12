@@ -10,10 +10,10 @@ Licensed under GPL-3.0-or-later, like the original.
 
 All eight Rust crates are ported to Nim and covered by tests (69 test
 files, 1,010 checks via `nimble test`). The differential parity harness
-passes 31/31 fixtures against the Rust reference binary. The one
-exception is the `sculta-wasm` `.wasm` artifact, which the local Nim
-toolchain cannot build yet (no wasm32 target or clang/emscripten
-installed); its logic and C-ABI bindings are ported and natively tested.
+passes 31/31 fixtures against the Rust reference binary. The
+`sculta-wasm` artifact builds to `build/sculta.wasm` via
+`scripts/build_wasm.sh` (clang + wasm-ld + wasi-libc) and passes the
+Node host test in `tools/wasm_host_test.js`.
 
 | Rust crate | Nim location | Status |
 |---|---|---|
@@ -24,7 +24,7 @@ installed); its logic and C-ABI bindings are ported and natively tested.
 | `sculta-cad` | `src/builderbadger/cad/` | ported (STEP import complete) |
 | `sculta-print` | `src/sculta_print.nim`, `src/builderbadger/print/` | ported |
 | `sculta-server` | `src/sculta_server.nim`, `src/builderbadger/server/` | ported |
-| `sculta-wasm` | `src/builderbadger/wasm/` | ported; wasm artifact toolchain-blocked |
+| `sculta-wasm` | `src/builderbadger/wasm/` | ported; `.wasm` builds via `scripts/build_wasm.sh` |
 
 Full module map, known residuals, and verification details:
 [`docs/PORT_STATUS.md`](docs/PORT_STATUS.md).

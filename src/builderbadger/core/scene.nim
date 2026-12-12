@@ -1105,7 +1105,7 @@ proc exportScenePath*(self: Scene, path: string): int =
     except ScultaError as e:
       failOp(e.msg)
     try:
-      getFileSize(path)
+      int(getFileSize(path))
     except OSError:
       0
   of "glb", "obj", "3mf", "stl", "step", "stp", "png", "svg":

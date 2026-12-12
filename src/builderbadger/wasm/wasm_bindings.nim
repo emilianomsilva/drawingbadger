@@ -342,3 +342,4 @@ proc scultaSessionFeaturesC*(
     exportc: "sculta_session_features", cdecl, dynlib.} =
   guarded:
     scultaSessionFeatures(id, readUtf8(partPtr, partLen))
+

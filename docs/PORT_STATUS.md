@@ -14,7 +14,7 @@ Verified with the test suites listed at the bottom.
 | `sculta-cad` | `src/builderbadger/cad/` | ported; STEP import complete |
 | `sculta-print` | `src/sculta_print.nim`, `src/builderbadger/print/` | ported; GLB/STEP/3MF exports byte-identical on differential probes; MCP is the binary's own `--mcp` mode, as in Rust |
 | `sculta-server` | `src/sculta_server.nim`, `src/builderbadger/server/` | ported; handler/transport differentials match the Rust oracle |
-| `sculta-wasm` | `src/builderbadger/wasm/` | logic ported and natively verified (29/29 exports, C ABI host-tested); `.wasm` artifact blocked by toolchain (below) |
+| `sculta-wasm` | `src/builderbadger/wasm/` | ported; `.wasm` artifact builds via `scripts/build_wasm.sh` (clang + wasm-ld + wasi-libc) and passes the Node host test (`tools/wasm_host_test.js`); all 29 exports present |
 
 ## Module notes
 
@@ -34,17 +34,23 @@ Verified with the test suites listed at the bottom.
   unsupported exports through `CadExportError`.
 - Serde-faithful JSON text (sorted keys, Ryu floats, parse-error columns)
   lives in `mcp/jsoncodec.nim` and is reused by cad/print/server surfaces.
-- `sculta-wasm`: Nim 2.4.2 has no `wasm32` OS target and this environment
-  has no clang/emscripten/wasi-sdk, so no `.wasm` artifact can be built
-  here. The JS backend works mechanically but the full engine currently
-  hits stdlib limits via core (`osproc` under the JS backend). The C-ABI
-  bindings (`wasm_bindings.nim`) need no changes once a wasm toolchain
-  exists; `nim c --cc:clang --cpu:wasm32` is the intended command.
+- `sculta-wasm`: built with clang `--target=wasm32-wasi` (Nim 2.4.2 has
+  no `wasm32` OS target, so `--cpu:wasm32 --os:linux` plus passC/passL
+  sysroot flags drive the C backend; see `scripts/build_wasm.sh`). The
+  module is a reactor (`--no-entry`, `crt1-reactor.o`): hosts call
+  `_initialize()` then `NimMain()`. It compiles with `--mm:none` —
+  Nim's ORC allocator corrupts its heap under wasm32 + wasi-libc
+  emulated-mman (verified), and `--mm:refc` hangs after the first eval —
+  so per-operation allocations leak for the module instance's lifetime;
+  hosts should instantiate a fresh module per long-lived session batch.
+  The JS backend route remains blocked by core stdlib usage (`osproc`)
+  under `--backend:js`; the C-ABI wasm build above is the supported one.
 
 ## Known residuals
 
-1. Wasm artifact unavailable (toolchain, above). Native module and both
-   binding layers are tested and ready.
+1. Wasm builds use `--mm:none` (leaks per-operation allocations per
+   module instance; see module notes). ORC corruption under
+   wasm32/emulated-mman is a Nim/toolchain issue, not fixed by the port.
 2. Owned boolean splice is perf-only slower (see module notes).
 3. `makeGear` lives in `core/curves.nim` rather than `primitives.nim`
    (dependency cycle; cosmetic).
@@ -73,3 +79,6 @@ Verified with the test suites listed at the bottom.
   `sculta-print`, `sculta-server`, `sculta-cad`) build clean under the
   strict profile and answer real requests (eval, MCP initialize/tools/
   eval interactively, HTTP `/health` + `/v1/eval`).
+- Wasm: `scripts/build_wasm.sh` produces `build/sculta.wasm`;
+  `node tools/wasm_host_test.js build/sculta.wasm` drives the full
+  alloc/session/eval/inspect/export flow through the C ABI.
