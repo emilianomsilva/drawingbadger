@@ -1,6 +1,6 @@
 version       = "0.1.0"
 author        = "Emiliano"
-description   = "Nim port of the Drawingbadger headless 3D polyhedral modeling engine"
+description   = "Drawingbadger headless 3D polyhedral modeling engine (Nim)"
 license       = "GPL-3.0-or-later"
 srcDir        = "src"
 

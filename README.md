@@ -46,11 +46,32 @@ tools/parity.nim          reference-vs-candidate differential harness
 references/sculta-main/   read-only Rust oracle
 ```
 
+## Binaries
+
+| Binary | Entry point | Purpose |
+|---|---|---|
+| `drawingbadger` | `src/drawingbadger.nim` | CLI: `eval` / `lint` / `render` / `draw` / `inspect` / `spec` for Drawingbadger-Pipe scripts |
+| `drawingbadger-mcp` | `src/drawingbadger_mcp.nim` | Stdio MCP server with `eval`, `inspect`, `tx`, `export` tools |
+| `drawingbadger-print` | `src/drawingbadger_print.nim` | 3D-print DFM audit, orientation, `.3mf`/`.step` export; own `--mcp` mode |
+| `drawingbadger-server` | `src/drawingbadger_server.nim` | HTTP service: `GET /health`, `GET /spec`, `POST /v1/eval`, `POST /v1/process` |
+| `drawingbadger-cad` | `src/builderbadger/cad/cli.nim` | CAD CLI + MCP: STEP import, CNC DFM, ISO fits, parametric schemas, spatial probing |
+| `drawingbadger.wasm` | `src/builderbadger/wasm/` | WebAssembly reactor module (C ABI, 29 `drawingbadger_*` exports); see below |
+
+## Environment variables
+
+| Variable | Used by | Meaning |
+|---|---|---|
+| `DRAWINGBADGER_BIND` | server | Listen address (default `127.0.0.1:8080`); `--bind` wins |
+| `DRAWINGBADGER_WORKERS` | server | Worker count, clamped 1..64 (default: parallelism clamped 1..8); `--workers` wins |
+| `DRAWINGBADGER_MCP_ROOT` | mcp, print `--mcp` | Colon-separated filesystem roots scripts may read (also `--root`) |
+| `DRAWINGBADGER_MCP_LOG` | mcp | Journal log file path for the MCP session |
+
 ## Build and test
 
 ```bash
 nimble test          # unit + differential test suite (69 files, 1010 checks)
 nimble parity        # run the corpus through ref and candidate binaries
+nimble release       # optimized binaries into build/release/
 ```
 
 The parity harness needs the Rust reference binary:
@@ -72,6 +93,31 @@ Build any of the five binaries the same way, e.g.
 `drawingbadger-print`/`src/drawingbadger_print.nim`,
 `drawingbadger-server`/`src/drawingbadger_server.nim`, or `drawingbadger-cad` with
 `src/builderbadger/cad/cli.nim`).
+
+### Release builds
+
+`nimble release` runs `scripts/build_release.sh`: all five binaries into
+`build/release/` with `-d:release --opt:speed`, stripped at link time
+(development and test builds keep Nim's debug profile on purpose).
+Set `RELEASE_LTO=1` for a clang+LTO build. Sizes and timings against the
+Rust reference are recorded in `docs/PORT_STATUS.md`.
+
+### WebAssembly artifact
+
+```bash
+sudo apt-get install -y clang-19 lld-19 wasi-libc libclang-rt-19-dev-wasm32
+bash scripts/build_wasm.sh        # writes build/drawingbadger.wasm
+node tools/wasm_host_test.js build/drawingbadger.wasm
+```
+
+The module is a WASI reactor: instantiate with `wasi_snapshot_preview1`
+imports, call `_initialize()` then `NimMain()` once, then drive the
+`drawingbadger_*` C ABI. It is built with `--mm:none` (see
+`docs/PORT_STATUS.md` for why, and the per-instance leak trade-off);
+hosts should instantiate a fresh module per long-lived session batch.
+Non-system toolchains can be pointed at via the `CLANG`,
+`WASI_SYSROOT`, and `CLANG_RESOURCE_DIR` environment variables
+documented in the script header.
 
 ## Porting policy
 

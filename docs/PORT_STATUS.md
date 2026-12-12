@@ -61,6 +61,13 @@ Verified with the test suites listed at the bottom.
 5. cad CLI `--size` values above `i64::MAX` are usage errors (a Nim `int`
    render size cannot represent them); the u64 parsers accept the full
    range elsewhere.
+6. Legacy-compatibility spellings are kept in code on purpose: pre-rename
+   GLB generator/yup detection (`core/importers.nim`), acceptance of the
+   legacy `.sculta` script extension alongside `.drawingbadger`
+   (`cad/loader.nim`, `print/lib.nim`), the Rust-generated STEP fixtures
+   (`cad/fixtures/*.step`), and the oracle corpus path/extension in
+   `tools/parity.nim`. Everything else is brand-free; differential tests
+   normalize brand strings when comparing against the Rust oracle.
 
 ## Binary size and runtime (measured)
 
