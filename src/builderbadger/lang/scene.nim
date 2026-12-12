@@ -53,6 +53,7 @@ type
   SceneSnapshot = object
     parts: OrderedTable[string, PartEntry]
     partGroups: Table[string, string]
+    partAttrs: Table[string, Table[string, string]]
     instances: Table[string, seq[SceneInstance]]
     scalars: Table[string, float]
     consumed: seq[string]
@@ -75,6 +76,9 @@ type
   LangScene* = ref object
     parts*: OrderedTable[string, PartEntry]
     partGroups*: Table[string, string]
+    ## Per-part generic string attributes (BIM tags set via `bim(...)`); the
+    ## language layer treats keys/values as opaque strings.
+    partAttrs*: Table[string, Table[string, string]]
     instances*: Table[string, seq[SceneInstance]]
     scalars*: Table[string, float]
     consumed*: seq[string]
@@ -145,6 +149,7 @@ proc newLangScene*(): LangScene =
   LangScene(
     parts: initOrderedTable[string, PartEntry](),
     partGroups: initTable[string, string](),
+    partAttrs: initTable[string, Table[string, string]](),
     instances: initTable[string, seq[SceneInstance]](),
     scalars: initTable[string, float](),
     consumed: @[],
@@ -384,6 +389,39 @@ proc setPartGroup*(s: LangScene, name, group: string) =
     raise s.unknownPart(name)
   inc s.revision
 
+proc copyPartAttrsEntry(
+    entry: Table[string, string]): Table[string, string] =
+  result = initTable[string, string]()
+  for k, v in entry:
+    result[k] = v
+
+proc copyPartAttrs(
+    src: Table[string, Table[string, string]]): Table[string, Table[string, string]] =
+  result = initTable[string, Table[string, string]]()
+  for k, v in src:
+    result[k] = copyPartAttrsEntry(v)
+
+## Merge generic per-part attributes into the part's entry; later values
+## overwrite existing keys. Keys/values are stored verbatim (the pipe layer
+## lowercases BIM keys before calling this).
+proc setPartAttrs*(s: LangScene, part: string, attrs: Table[string, string]) =
+  if attrs.len == 0:
+    return
+  var entry = initTable[string, string]()
+  if s.partAttrs.hasKey(part):
+    entry = copyPartAttrsEntry(s.partAttrs[part])
+  for k, v in attrs:
+    entry[k] = v
+  s.partAttrs[part] = entry
+  inc s.revision
+
+## The part's attribute entry, or an empty table when it has none.
+proc getPartAttrs*(s: LangScene, part: string): Table[string, string] =
+  if s.partAttrs.hasKey(part):
+    copyPartAttrsEntry(s.partAttrs[part])
+  else:
+    initTable[string, string]()
+
 proc lastPartName*(s: LangScene): Option[string] =
   if s.lastModified.isSome and s.parts.hasKey(s.lastModified.get):
     s.lastModified
@@ -398,6 +436,7 @@ proc removePart*(s: LangScene, name: string) =
   if removedInst:
     s.instances.del(name)
   s.partGroups.del(name)
+  s.partAttrs.del(name)
   s.unmarkConsumed(name)
   if removedPart or removedInst:
     if s.lastModified.isSome and s.lastModified.get == name:
@@ -611,6 +650,7 @@ proc capture(s: LangScene): SceneSnapshot =
   SceneSnapshot(
     parts: s.parts,
     partGroups: s.partGroups,
+    partAttrs: copyPartAttrs(s.partAttrs),
     instances: s.instances,
     scalars: s.scalars,
     consumed: s.consumed,
@@ -623,6 +663,7 @@ proc capture(s: LangScene): SceneSnapshot =
 proc restore(s: LangScene, snap: SceneSnapshot) =
   s.parts = snap.parts
   s.partGroups = snap.partGroups
+  s.partAttrs = copyPartAttrs(snap.partAttrs)
   s.instances = snap.instances
   s.scalars = snap.scalars
   s.consumed = snap.consumed

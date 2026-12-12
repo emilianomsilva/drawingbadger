@@ -155,8 +155,21 @@ proc specTopic*(topic: string): string =
       "- Engine-ready GLB nodes: bare `pivot(\"base\"|\"center\"|\"origin\")` sets every node's origin (geometry is stored relative to it; world placement unchanged); per part `| pivot(\"base\")` or a hinge point `| pivot((x,y,z))` (set last). A scene that uses pivots keeps one mesh per part (no deduplication).\n" &
       "- Pass `scene: true` to MCP `export` (or `--scene` in `drawingbadger eval` / `drawingbadger render` / `drawingbadger draw`) to export ALL named parts & instances together (`.glb`/`.blend` hierarchy, `.obj` `o <name>` groups, multi-`<object>` `.3mf`, multi-solid `.step`, combined `.stl`, and full-scene `.png`/`.svg` previews). Without `--scene`, only the last-modified part exports.\n" &
       "- Prefix temporary/helper meshes with `_` (e.g. `_bar = ...`) so they stay local and do not appear in `scene.parts` or `scene: true` exports; remove an existing named part or instance set with `del(\"name\")`."
+  of "bim":
+    "Drawingbadger-Pipe // BIM Metadata (IFC Tagging):\n" &
+      "- Purpose: attach generic per-part BIM attributes (IFC class, storey, material, ...) that travel with the named part and are consumed by BIM/IFC export. The language layer stores keys/values as opaque strings; unknown keys are kept verbatim for forward compatibility.\n" &
+      "- `bim(...)` pipe form: `wall1 = box(4, 0.2, 3) | bim(ifc=\"IfcWall\", storey=\"Ground\", material=\"Concrete\", load_bearing=true)` — attributes apply to the part produced by the pipeline (the assigned part; a bare `existing | bim(...)` tags `existing` in place).\n" &
+      "- `bim(\"wall1\", ifc=\"IfcWall\", ...)` named form: first positional string is the existing part name; the call errors when that part does not exist. Keys are lowercased; string/number/bool values are stored as strings (`true`/`false`, numbers in plain form). Repeated calls merge, later values overwrite.\n" &
+      "- Recognized keys: `ifc`, `storey`, `material`, `load_bearing`, `is_external`, `fire_rating`, `roof_type`, `slab_type`, `covering_type`, `name`.\n" &
+      "- Valid IFC classes for `ifc=`: IfcWall, IfcSlab, IfcColumn, IfcBeam, IfcDoor, IfcWindow, IfcSpace, IfcFooting, IfcRoof, IfcCovering. A part with no `ifc` tag exports as IfcBuildingElementProxy (the fallback).\n" &
+      "- Units: geometry is exported in mm regardless of the scene unit; attribute values are not unit-converted.\n" &
+      "- Example:\n" &
+      "  units(\"mm\")\n" &
+      "  wall1 = box(4000, 200, 3000) | bim(ifc=\"IfcWall\", storey=\"Ground\", material=\"Concrete\", load_bearing=true)\n" &
+      "  slab1 = box(5000, 5000, 300) | bim(ifc=\"IfcSlab\", storey=\"Ground\")\n" &
+      "  bim(\"wall1\", fire_rating=60)"
   else:
     raise newException(
       DrawingbadgerError,
       "unknown spec topic '" & topic.strip().toLowerAscii() &
-        "' (valid: deform, curves, uv, remesh, scene)")
+        "' (valid: deform, curves, uv, remesh, scene, bim)")

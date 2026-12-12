@@ -301,6 +301,24 @@ proc asStr(v: Val, ctx: string): string =
   if v.kind == vkStr: v.s
   else: raise newException(OpError, ctx & ": expected string")
 
+## A `bim(...)` attribute value as the stored string: strings verbatim,
+## bools as `true`/`false`, numbers via `rustFloat`.
+proc bimAttrString(v: Val, ctx: string): string =
+  case v.kind
+  of vkStr: v.s
+  of vkBool:
+    if v.b: "true" else: "false"
+  of vkNum: rustFloat(v.num)
+  else:
+    raise newException(
+      OpError,
+      ctx & ": bim() attribute values must be string, number or bool")
+
+proc bimAttrsFromKwargs(kw: Table[string, Val], ctx: string): Table[string, string] =
+  result = initTable[string, string]()
+  for k, v in kw:
+    result[k.toLowerAscii()] = bimAttrString(v, ctx)
+
 proc asVec3(v: Val, ctx: string): Vec3 =
   if v.kind == vkList and v.items.len == 3:
     vec3(
@@ -507,7 +525,7 @@ const
     "material", "color", "mirror", "pattern_linear", "array", "pattern_radial",
     "radial", "decimate", "lod", "smooth", "flat", "solidify", "deform",
     "unwrap", "uv", "vcolor", "bake_color", "remesh", "bisect", "pivot",
-    "group"]
+    "group", "bim"]
 
 proc isBooleanOp(name: string): bool =
   name in ["add", "union", "cut", "sub", "diff", "intersect"]
@@ -608,6 +626,7 @@ proc maxPipePositional(opName: string): Option[int] =
   of "pivot": some(1)
   of "smooth", "unwrap", "uv": some(2)
   of "vcolor", "bake_color": some(1)
+  of "bim": some(1)
   of "solidify", "deform", "bisect": some(3)
   else: none(int)
 
@@ -758,6 +777,7 @@ proc allowedPipeKwargs(opName: string): Option[seq[string]] =
   of "remesh": some(@["voxel_size", "size"])
   of "bisect": some(@["normal", "offset", "clear_inner"])
   of "group": some(@["path", "name"])
+  of "bim": none(seq[string]) # any keys accepted; stored verbatim (forward compat)
   else: none(seq[string])
 
 # ---------------------------------------------------------------------------
@@ -778,6 +798,8 @@ type
     macros: Table[string, MacroDef]
     lastStmtBareSelector: Option[tuple[line: int, name: string, sel: string]]
     pendingGroup: Option[string]
+    pendingBim: Table[string, string]
+    stmtHeadPart: Option[string]
     boolReadDepth: int
     consumedReads: seq[string]
     refinedReads: seq[string]
@@ -797,6 +819,8 @@ proc newParser(toks: seq[Token], scene: LangScene): Parser =
     macros: initTable[string, MacroDef](),
     lastStmtBareSelector: none(tuple[line: int, name: string, sel: string]),
     pendingGroup: none(string),
+    pendingBim: initTable[string, string](),
+    stmtHeadPart: none(string),
     boolReadDepth: 0,
     consumedReads: @[],
     refinedReads: @[],
@@ -983,6 +1007,8 @@ proc parseStmt(p: Parser) =
   p.scene.currentOpText = none(string)
   p.lastStmtBareSelector = none(tuple[line: int, name: string, sel: string])
   p.pendingGroup = none(string)
+  p.pendingBim = initTable[string, string]()
+  p.stmtHeadPart = none(string)
   p.consumedReads.setLen(0)
   p.refinedReads.setLen(0)
   if p.peek.kind == tkIdent and p.peek.text == "def" and p.peekAt(1).kind != tkEq:
@@ -1017,6 +1043,9 @@ proc parseStmt(p: Parser) =
           except SceneError as e:
             raise newException(SceneError, p.mapSceneErr(ctx, e.msg))
           p.pendingGroup = none(string)
+        if p.pendingBim.len > 0:
+          p.scene.setPartAttrs(name, p.pendingBim)
+          p.pendingBim = initTable[string, string]()
         let pendingConsumed = p.consumedReads
         let pendingRefined = p.refinedReads
         p.consumedReads = @[]
@@ -1042,6 +1071,14 @@ proc parseStmt(p: Parser) =
     except SceneError as e:
       raise newException(SceneError, p.mapSceneErr(ctx, e.msg))
     p.markReadsAfterAssign("result", p.scene.getPart("result").aabb(), pendingConsumed, pendingRefined)
+    if p.pendingBim.len > 0:
+      p.scene.setPartAttrs("result", p.pendingBim)
+      p.pendingBim = initTable[string, string]()
+  elif p.pendingBim.len > 0:
+    # Bare `existing | bim(...)`: tag the head part in place.
+    if p.stmtHeadPart.isSome and p.scene.hasPart(p.stmtHeadPart.get):
+      p.scene.setPartAttrs(p.stmtHeadPart.get, p.pendingBim)
+    p.pendingBim = initTable[string, string]()
 
 proc run(p: Parser) =
   while p.peek.kind != tkEof:
@@ -1088,6 +1125,8 @@ proc parsePipe(p: Parser): Val =
     var headIdent = none(string)
     if p.pos == headStart + 1 and p.toks[headStart].kind == tkIdent:
       headIdent = some(p.toks[headStart].text)
+    if p.depth == 1 and headIdent.isSome and p.scene.hasPart(headIdent.get):
+      p.stmtHeadPart = headIdent
     var usedBoolOp = false
     var usedRefineOp = false
     while p.peek.kind == tkPipe:
@@ -2014,6 +2053,40 @@ proc evalCallInner(
       return numVal(float(added))
     except SceneError as e:
       raise newException(SceneError, p.mapSceneErr(ctx, e.msg))
+
+  if name == "bim":
+    if pos.len > 1:
+      raise newException(
+        OpError,
+        ctx & ": takes at most 1 positional argument(s), got " & $pos.len)
+    if kwm.len == 0 and pos.len == 0:
+      raise newException(
+        OpError,
+        ctx & ": bim() requires at least one attribute (e.g. bim(ifc=\"IfcWall\"))")
+    let attrs = bimAttrsFromKwargs(kwm, ctx)
+    if pos.len == 0:
+      raise newException(
+        OpError,
+        ctx &
+          ": requires a part name as first argument (or use `mesh | bim(...)`)")
+    elif pos[0].kind == vkStr:
+      let target = pos[0].asStr(ctx)
+      try:
+        discard p.scene.getPart(target)
+      except SceneError as e:
+        raise newException(SceneError, ctx & ": " & e.msg)
+      if attrs.len > 0:
+        p.scene.setPartAttrs(target, attrs)
+      return boolVal(true)
+    elif pos[0].kind in {vkMesh, vkList}:
+      # Functional mesh form: `bim(box(...), ifc=...)` -- defer to the
+      # assigned part exactly like the pipe form.
+      for k, v in attrs:
+        p.pendingBim[k] = v
+      return meshVal(p.meshOrUnion(pos[0], ctx))
+    else:
+      discard pos[0].asStr(ctx) # raises the expected-string error
+      return boolVal(true)
 
   # Functional call equivalents of pipeline ops.
   if name in [
@@ -3040,6 +3113,27 @@ proc applyPipeOpInner(
       mesh = bisectMesh(mesh, nrm, offset, clearInner, opId)
     except DrawingbadgerError as e:
       raise newException(OpError, ctx & ": " & e.msg)
+    mesh
+  of "bim":
+    if kw.len == 0 and pos.len == 0:
+      raise newException(
+        OpError,
+        ctx & ": bim() requires at least one attribute (e.g. bim(ifc=\"IfcWall\"))")
+    let attrs = bimAttrsFromKwargs(kw, ctx)
+    if pos.len > 0:
+      let target = pos[0].asStr(ctx)
+      try:
+        discard p.scene.getPart(target)
+      except SceneError as e:
+        raise newException(SceneError, ctx & ": " & e.msg)
+      if attrs.len > 0:
+        p.scene.setPartAttrs(target, attrs)
+    else:
+      # No explicit target: defer like `group` -- applyPipeOpInner runs
+      # before the assignment creates the part, so parseStmt applies the
+      # pending attrs to the assigned (or bare head) part.
+      for k, v in attrs:
+        p.pendingBim[k] = v
     mesh
   of "group":
     let pathVal = orElse(orElse(getOpt(kw, "path"), getOpt(kw, "name")), firstOpt(pos))

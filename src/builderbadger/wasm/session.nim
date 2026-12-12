@@ -307,7 +307,7 @@ proc drawingbadgerSpec*(dialect: uint32, gbnf: uint32): uint32 =
   setOkStr(text)
 
 ## Return the progressive on-demand domain spec for `topic`
-## (`deform|curves|uv|remesh|scene`, plus the port's `normals` alias).
+## (`deform|curves|uv|remesh|scene|bim`, plus the port's `normals` alias).
 proc drawingbadgerSpecTopic*(topic: string): uint32 =
   try:
     setOkStr(specTopic(topic))

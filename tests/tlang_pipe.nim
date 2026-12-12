@@ -960,7 +960,7 @@ suite "specs":
     except DrawingbadgerError as e:
       raised = true
       check e.msg ==
-        "unknown spec topic 'bogus' (valid: deform, curves, uv, remesh, scene)"
+        "unknown spec topic 'bogus' (valid: deform, curves, uv, remesh, scene, bim)"
     check raised
 
   test "usage hints":
@@ -1211,3 +1211,108 @@ suite "audit regressions":
     let vc = pipeErr("p = box(1,1,1) | vcolor(faces=5)")
     check vc.contains("expected string")
     check not vc.contains("| vcolor(): line 1:")
+
+  test "bim pipe op stores attributes on the produced part":
+    let sc = runPipe(
+      "wall1 = box(4, 0.2, 3) | bim(ifc=\"IfcWall\", storey=\"Ground\", " &
+        "material=\"Concrete\", load_bearing=true, is_external=false)\n" &
+      "slab1 = box(5, 5, 0.3) | bim(ifc=\"IfcSlab\", Fire_Rating=60, ratio=1.5, custom_key=\"kept\")")
+    let wall = sc.getPartAttrs("wall1")
+    check wall["ifc"] == "IfcWall"
+    check wall["storey"] == "Ground"
+    check wall["material"] == "Concrete"
+    check wall["load_bearing"] == "true"
+    check wall["is_external"] == "false"
+    let slab = sc.getPartAttrs("slab1")
+    check slab["ifc"] == "IfcSlab"
+    check slab["fire_rating"] == "60"
+    check slab["ratio"] == "1.5"
+    check slab["custom_key"] == "kept"
+    check not slab.hasKey("Fire_Rating")
+
+  test "bim named and bare-head forms target existing parts":
+    let named = runPipe(
+      "wall1 = box(1, 1, 1)\nbim(\"wall1\", ifc=\"IfcWall\", load_bearing=true)")
+    check named.getPartAttrs("wall1")["ifc"] == "IfcWall"
+    check named.getPartAttrs("wall1")["load_bearing"] == "true"
+    let bare = runPipe("wall1 = box(1, 1, 1)\nwall1 | bim(ifc=\"IfcColumn\")")
+    check bare.getPartAttrs("wall1")["ifc"] == "IfcColumn"
+    let functional = runPipe("p = bim(box(1, 1, 1), ifc=\"IfcBeam\")")
+    check functional.getPartAttrs("p")["ifc"] == "IfcBeam"
+
+  test "bim attributes merge and later values overwrite":
+    let sc = runPipe(
+      "p = box(1, 1, 1) | bim(ifc=\"IfcWall\", storey=\"Ground\") | bim(ifc=\"IfcSlab\")")
+    check sc.getPartAttrs("p")["ifc"] == "IfcSlab"
+    check sc.getPartAttrs("p")["storey"] == "Ground"
+    evalScript(sc, dkPipe, "bim(\"p\", ifc=\"IfcRoof\", material=\"Steel\")")
+    check sc.getPartAttrs("p")["ifc"] == "IfcRoof"
+    check sc.getPartAttrs("p")["material"] == "Steel"
+    check sc.getPartAttrs("p")["storey"] == "Ground"
+
+  test "bim errors on empty calls, unknown parts and bad values":
+    check pipeErr("p = box(1, 1, 1) | bim()") ==
+      "line 1: | bim(): bim() requires at least one attribute " &
+        "(e.g. bim(ifc=\"IfcWall\"))"
+    check pipeErr("bim()") ==
+      "line 1: bim(): bim() requires at least one attribute " &
+        "(e.g. bim(ifc=\"IfcWall\"))"
+    check pipeErr("wall1 = box(1, 1, 1)\nbim(\"nope\", ifc=\"IfcWall\")")
+      .contains("line 2: bim(): unknown part 'nope'")
+    check pipeErr("p = box(1, 1, 1) | bim(\"nope\", ifc=\"IfcWall\")")
+      .contains("unknown part 'nope'")
+    check pipeErr("p = box(1, 1, 1) | bim(ifc=[1, 2])")
+      .contains("bim() attribute values must be string, number or bool")
+    check pipeErr("p = box(1, 1, 1) | bim(5, ifc=\"IfcWall\")")
+      .contains("expected string")
+    check pipeErr("bim(ifc=\"IfcWall\")").contains("requires a part name")
+
+  test "part attrs survive checkpoint and rollback, and roll back on abort":
+    let sc = runPipe(
+      "wall1 = box(1, 1, 1) | bim(ifc=\"IfcWall\", storey=\"Ground\")\n" &
+      "checkpoint(\"v1\")")
+    evalScript(sc, dkPipe, "bim(\"wall1\", ifc=\"IfcSlab\", fire_rating=60)")
+    check sc.getPartAttrs("wall1")["ifc"] == "IfcSlab"
+    evalScript(sc, dkPipe, "rollback(\"v1\")")
+    check sc.getPartAttrs("wall1")["ifc"] == "IfcWall"
+    check sc.getPartAttrs("wall1")["storey"] == "Ground"
+    check not sc.getPartAttrs("wall1").hasKey("fire_rating")
+    # Restoring again still yields the checkpointed entry (deep copies).
+    evalScript(sc, dkPipe, "bim(\"wall1\", ifc=\"IfcRoof\")")
+    evalScript(sc, dkPipe, "rollback(\"v1\")")
+    check sc.getPartAttrs("wall1")["ifc"] == "IfcWall"
+    # A failed evaluation aborts the whole transaction, attrs included.
+    check evalErr(sc, dkPipe,
+      "bim(\"wall1\", ifc=\"IfcSlab\")\nbad = box(1, 1, 1) | nosuchop()").len > 0
+    check sc.getPartAttrs("wall1")["ifc"] == "IfcWall"
+    check evalErr(sc, dkPipe,
+      "slab1 = box(1, 1, 1) | bim(ifc=\"IfcSlab\")\nbad = nosuchvar").len > 0
+    check not sc.hasPart("slab1")
+    check sc.getPartAttrs("slab1").len == 0
+
+  test "part attrs merge through the scene API and drop with the part":
+    let sc = runPipe("p = box(1, 1, 1)")
+    var first = initTable[string, string]()
+    first["ifc"] = "IfcWall"
+    sc.setPartAttrs("p", first)
+    var second = initTable[string, string]()
+    second["ifc"] = "IfcSlab"
+    second["storey"] = "Roof"
+    sc.setPartAttrs("p", second)
+    check sc.getPartAttrs("p")["ifc"] == "IfcSlab"
+    check sc.getPartAttrs("p")["storey"] == "Roof"
+    check sc.getPartAttrs("missing").len == 0
+    var got = sc.getPartAttrs("p")
+    got["ifc"] = "Mutated"
+    check sc.getPartAttrs("p")["ifc"] == "IfcSlab"
+    evalScript(sc, dkPipe, "del(\"p\")")
+    check sc.getPartAttrs("p").len == 0
+    check not sc.partAttrs.hasKey("p")
+
+  test "bim spec topic documents classes and syntax":
+    let topic = specTopic("bim")
+    check topic.startsWith("Drawingbadger-Pipe //")
+    check topic.contains("bim(")
+    check topic.contains("IfcWall")
+    check topic.contains("IfcBuildingElementProxy")
+    check topic.contains("load_bearing")
