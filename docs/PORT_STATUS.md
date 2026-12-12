@@ -1,57 +1,75 @@
 # Port status
 
-Module-by-module map from `references/sculta-main/` to `src/`. Status values:
-**done** (ported with tests), **partial** (subset ported), **pending**.
+Status of the Nim port of `references/sculta-main/` (GPL-3.0-or-later).
+Verified with the test suites listed at the bottom.
 
-## sculta-core
+## Crate summary
 
-| Rust | Nim | Status |
+| Rust crate | Nim location | Status |
 |---|---|---|
-| `math.rs` | `core/vecmath.nim` | done |
-| `units.rs` | `core/units.nim` | done |
-| `analytic.rs` | `core/analytic.nim` | partial: types, constructors, translate/rotate/scale/similarity |
-| `mesh.rs` | `core/mesh.nim` | done: types, queries, normals, triangulation, transforms, weld |
-| `mesh/weld_tests.rs` | `tests/tweld.nim` | done: 18 differential tests |
-| `invariants.rs` | `core/invariants.nim` | done: invariant pass + lint types |
-| `spatial.rs` | `core/spatial.nim` | partial: `ContactKind`, `PartContact` |
-| `selector.rs` | `core/selector.nim` | done |
-| `primitives.rs` | `core/primitives.nim` | partial: box, cone/cylinder, sphere, torus |
-| `boolean.rs` | `core/boolean.nim` | partial: Tri/TriMeta, TriBvh, ray predicates, point classification, winding number, guarded plane splitting, coplanar overlap, fragment emission, tag interning, arrangement split stage, NormFrame, Frozen seams, edge-key sort, bad-edge counting, long-edge grading, tri/AABB SAT, connected face groups, extractTris variants, LocalPatch data model + select, prepareSplice/finishSpliceBorrowed/finishSpliceOwned, SavedSplice undo token, face signatures, processCsgSide, opposing/duplicate triangle cancellation, bad/unoriented edge counting, point BVH, T-junction elimination, folded-flap pruning, isolated flipped-face repair, micro-hole sealing, pinched-vertex proof, PreparedCsgA.withFaces |
-| `bvh4.rs` | `core/bvh4.nim` | done (scalar per-lane f32, same rounding) |
-| `cdt.rs` | `core/cdt.nim` | done |
-| `simd.rs` | — | pending (folded into scalar lanes for now) |
-| `scene.rs` | — | pending |
-| `export.rs` | `core/exporters.nim` | partial: GLB, OBJ, binary STL |
-| `export_opts.rs` | — | pending |
-| `import.rs` | — | pending |
-| `render.rs` | — | pending |
-| `uv.rs`, `uv_policy.rs`, `deform.rs`, `remesh.rs`, `curves.rs` | — | pending |
-| `features.rs`, `instancing.rs`, `step_brep.rs`, `fs_roots.rs` | — | pending |
+| `sculta-core` | `src/builderbadger/core/` | ported (incl. BVH-localized boolean fast path, incremental `certify_from_operand` prover, batch spatial clustering) |
+| `sculta-lang` | `src/builderbadger/lang/` | ported (incl. `text3d`) |
+| `sculta-cli` | `src/sculta.nim`, `src/builderbadger/cli/` | ported; 31/31 parity fixtures, with and without `--ignore-text` |
+| `sculta-mcp` | `src/sculta_mcp.nim`, `src/builderbadger/mcp/` | ported; differential transcripts byte-identical (timing normalized) |
+| `sculta-cad` | `src/builderbadger/cad/` | ported; STEP import complete |
+| `sculta-print` | `src/sculta_print.nim`, `src/builderbadger/print/` | ported; GLB/STEP/3MF exports byte-identical on differential probes; MCP is the binary's own `--mcp` mode, as in Rust |
+| `sculta-server` | `src/sculta_server.nim`, `src/builderbadger/server/` | ported; handler/transport differentials match the Rust oracle |
+| `sculta-wasm` | `src/builderbadger/wasm/` | logic ported and natively verified (29/29 exports, C ABI host-tested); `.wasm` artifact blocked by toolchain (below) |
 
-## sculta-lang
+## Module notes
 
-| Rust | Nim | Status |
-|---|---|---|
-| `pipeline.rs`, `compact.rs`, `lib.rs` | `lang/` | pending |
+- `math.rs` → `core/vecmath.nim` (renamed so it does not shadow `std/math`).
+  Also home of `rustExp`/`rustF32` float formatting and the shared
+  `sortByU64Key` ipnsort replica (Rust 1.96 `sort_unstable_by_key` tie order).
+- `export.rs` → `core/exporters.nim`; `import.rs` → `core/importers.nim`
+  (`export`/`import` are Nim keywords).
+- `boolean.rs` → `core/boolean.nim`: global and BVH-localized paths,
+  assembly, repair passes, splice proofs, `certifyFromOperand`,
+  `booleanOp`/`booleanBatch` with spatial clustering. The owned-splice
+  variant is output-identical but slower on huge localized cases (perf only).
+- `simd.rs` is scalar-only in Nim (same IEEE values, NaN-lane semantics
+  matching `f32::min/max`, no vector intrinsics).
+- `sculta-cad` bridges core pieces through public core APIs
+  (`core/scene.nim`, `core/features.nim`, `core/fs_roots.nim`) and reports
+  unsupported exports through `CadExportError`.
+- Serde-faithful JSON text (sorted keys, Ryu floats, parse-error columns)
+  lives in `mcp/jsoncodec.nim` and is reused by cad/print/server surfaces.
+- `sculta-wasm`: Nim 2.4.2 has no `wasm32` OS target and this environment
+  has no clang/emscripten/wasi-sdk, so no `.wasm` artifact can be built
+  here. The JS backend works mechanically but the full engine currently
+  hits stdlib limits via core (`osproc` under the JS backend). The C-ABI
+  bindings (`wasm_bindings.nim`) need no changes once a wasm toolchain
+  exists; `nim c --cc:clang --cpu:wasm32` is the intended command.
 
-## Surfaces and addons
+## Known residuals
 
-| Rust | Nim | Status |
-|---|---|---|
-| `sculta-cli` | `builderbadger/cli.nim` | pending |
-| `sculta-mcp` | `builderbadger/mcp.nim` | pending |
-| `sculta-server` | — | pending |
-| `sculta-wasm` | — | deferred (not needed for CAD/CLI/MCP goals) |
-| `sculta-print` | — | pending |
-| `sculta-cad` | — | pending |
+1. Wasm artifact unavailable (toolchain, above). Native module and both
+   binding layers are tested and ready.
+2. Owned boolean splice is perf-only slower (see module notes).
+3. `makeGear` lives in `core/curves.nim` rather than `primitives.nim`
+   (dependency cycle; cosmetic).
+4. Server uses a fork worker pool (core render state is not thread-safe):
+   observable queue/503 semantics match, but after SIGTERM an in-flight
+   forked worker may finish its current connection (≤15 s) where Rust
+   threads die with the process.
+5. cad CLI `--size` values above `i64::MAX` are usage errors (a Nim `int`
+   render size cannot represent them); the u64 parsers accept the full
+   range elsewhere.
 
 ## Verification
 
-- `nimble test`: 135 tests (vecmath, units, weld differential, invariants, selectors,
-  primitives, exporters, BVH4, CDT, boolean classification, plane splitting,
-  arrangement stage, repair scaffolding, localization helpers, operand
-  preparation, local patch selection, splice proof, owned splice, per-side
-  driver, assembly cleanup, edge accounting, T-junction elimination, flap
-  pruning, flipped-face repair, micro-hole sealing).
-- `tools/parity.nim`: 31 corpus scripts, self-parity against the Rust binary
-  passes. Wire the Nim CLI in as `--candidate` as it comes online.
+- `nimble test` runs every `tests/t*.nim` file as its own binary:
+  **69 files, 1,010 checks, all passing** — core 397 (incl. legacy
+  suites), lang 124, cli 79, mcp 82, cad 168, print 78, server 44,
+  wasm 38.
+- `nimble smoke` runs the fast aggregate suite (`tests/all_tests.nim`).
+- `nimble parity` runs the differential harness against the Rust
+  reference: **31/31 fixtures pass**, with and without `--ignore-text`.
+- Differential probes vs locally built Rust binaries: boolean/batch/
+  decimate fuzz, GLB/STEP byte-identity across shapes, print exports
+  (GLB/STEP/3MF byte-identical), server handler/transport matrices,
+  MCP float-echo sweep and transcript comparison.
+- Live smokes: all five binaries (`sculta`, `sculta-mcp`,
+  `sculta-print`, `sculta-server`, `sculta-cad`) build clean under the
+  strict profile and answer real requests (eval, MCP initialize/tools/
+  eval interactively, HTTP `/health` + `/v1/eval`).

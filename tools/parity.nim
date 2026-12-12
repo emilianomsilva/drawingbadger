@@ -20,6 +20,7 @@ type
     tol: float
     exactNumbers: bool
     ignoreText: bool
+    timeoutSec: int
     verbose: bool
 
 proc setOpt(c: var Config, key, val: string) =
@@ -28,6 +29,7 @@ proc setOpt(c: var Config, key, val: string) =
   of "candidate": c.candidateBin = val
   of "filter": c.filter = val
   of "tol": c.tol = parseFloat(val)
+  of "timeout": c.timeoutSec = parseInt(val)
   else: quit("unknown option --" & key, 2)
 
 proc parseArgs(): Config =
@@ -38,6 +40,7 @@ proc parseArgs(): Config =
     tol: 1e-9,
     exactNumbers: false,
     ignoreText: false,
+    timeoutSec: 60,
     verbose: false,
   )
   var p = initOptParser()
@@ -50,7 +53,7 @@ proc parseArgs(): Config =
       of "exact-numbers": result.exactNumbers = true
       of "ignore-text": result.ignoreText = true
       of "verbose": result.verbose = true
-      of "ref", "candidate", "filter", "tol":
+      of "ref", "candidate", "filter", "tol", "timeout":
         if val.len > 0:
           result.setOpt(key, val)
         else:
@@ -89,9 +92,10 @@ proc normalizeText(s: string): string =
     inc i
   result = result.replace("\r\n", "\n").strip()
 
-proc run(binPath, script: string): tuple[output: string, exitCode: int] =
+proc run(binPath, script: string, timeoutSec: int): tuple[output: string, exitCode: int] =
   let absScript = absolutePath(script)
-  let cmd = quoteShell(binPath) & " eval --strict --json " & quoteShell(absScript)
+  let cmd = "timeout " & $timeoutSec & " " & quoteShell(binPath) &
+    " eval --strict --json " & quoteShell(absScript)
   execCmdEx(cmd, options = {poStdErrToStdOut, poUsePath}, workingDir = parentDir(absScript))
 
 proc numberEqual(a, b: float, tol: float, exact: bool): bool =
@@ -197,12 +201,15 @@ proc main() =
   var failed = 0
   for script in scripts:
     let rel = script
-    let refRun = run(refBin, script)
-    let candRun = run(candBin, script)
+    let refRun = run(refBin, script, cfg.timeoutSec)
+    let candRun = run(candBin, script, cfg.timeoutSec)
     var problems: seq[string] = @[]
-    if refRun.exitCode != candRun.exitCode:
+    if refRun.exitCode == 124 or candRun.exitCode == 124:
+      problems.add "timeout (ref=" & $refRun.exitCode & ", candidate=" & $candRun.exitCode & ")"
+    elif refRun.exitCode != candRun.exitCode:
       problems.add("exit code " & $refRun.exitCode & " != " & $candRun.exitCode)
-    if refRun.exitCode == candRun.exitCode:
+    if refRun.exitCode != 124 and candRun.exitCode != 124 and
+        refRun.exitCode == candRun.exitCode:
       problems.add compareOutput(
         refRun.output, candRun.output, cfg.tol, cfg.exactNumbers, cfg.ignoreText)
     if problems.len == 0:

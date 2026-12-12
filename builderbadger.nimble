@@ -6,7 +6,10 @@ srcDir        = "src"
 
 requires "nim >= 2.4.0"
 
-task test, "Run the test suite":
+task test, "Run every test suite (one binary per test file)":
+  exec "bash scripts/test_all.sh"
+
+task smoke, "Run the fast aggregate test suite":
   exec "nim c -r --path:src --outdir:build tests/all_tests.nim"
 
 task parity, "Run the differential parity harness against the Rust reference":
