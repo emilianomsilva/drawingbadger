@@ -521,9 +521,12 @@ func triangulateFace*(m: PolyMesh, fi: int): seq[array[3, int]] =
   let vAxis = normal.cross(uAxis).normalized()
   let origin = m.verts[fv[0]]
 
-  let proj = proc(vi: int): (float, float) =
-    let d = m.verts[vi] - origin
-    (d.dot(uAxis), d.dot(vAxis))
+  # A template, not a closure: a closure here captures the whole `m` and its
+  # environment copy costs more than the triangulation itself.
+  template proj(vi: int): (float, float) =
+    block:
+      let d = m.verts[vi] - origin
+      (d.dot(uAxis), d.dot(vAxis))
 
   var poly: seq[int] = fv
   var guard = poly.len * poly.len + 10
@@ -1116,4 +1119,4 @@ func label*(p: Pivot): string =
   of pkBase: "base"
   of pkPoint:
     if p.pointLabel.len > 0: p.pointLabel
-    else: "(" & $p.point[0] & ", " & $p.point[1] & ", " & $p.point[2] & ")"
+    else: "(" & rustFloat(p.point[0]) & ", " & rustFloat(p.point[1]) & ", " & rustFloat(p.point[2]) & ")"

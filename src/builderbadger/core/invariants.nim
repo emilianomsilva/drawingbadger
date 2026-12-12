@@ -6,7 +6,7 @@ import std/[algorithm, math, options, strutils, tables]
 import ./[errors, mesh, spatial, vecmath]
 
 ## Smallest `volume / surface_area^1.5` a solid may have.
-const MinCompactness = 1e-9
+const MinCompactness* = 1e-9
 
 func dsuFind*(parent: var seq[uint32], x0: uint32): uint32 =
   var x = x0
@@ -394,7 +394,7 @@ proc computeImpl(mesh: PolyMesh, certified: bool): Option[MeshInvariants] =
     tags: mesh.tagHistogram(),
   ))
 
-proc computeKnown(mesh: PolyMesh, manifoldCertified: bool): MeshInvariants =
+proc computeKnown*(mesh: PolyMesh, manifoldCertified: bool): MeshInvariants =
   if manifoldCertified:
     let inv = computeImpl(mesh, true)
     if inv.isSome:

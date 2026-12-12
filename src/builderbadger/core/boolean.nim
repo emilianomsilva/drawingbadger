@@ -6,10 +6,43 @@
 ## ray/triangle predicate, ray-parity inside tests, and the Generalized
 ## Winding Number fallback. The arrangement/split/repair stages follow.
 
-import std/[algorithm, bitops, deques, math, options, sets]
-import ./[analytic, bvh4, cdt, mesh, vecmath]
+import std/[algorithm, bitops, deques, math, options, os, sets, strutils]
+import ./[analytic, bvh4, cdt, errors, mesh, vecmath]
+import ./spatial as spatial
 
 const PlaneEps = 1e-7
+
+type
+  ## Verdict of the incremental certifier.
+  SiVerdict* = enum
+    svClear   ## Proven free of self-intersections.
+    svOverlap ## A pair of faces passes through each other.
+    svUnknown ## Not proven either way (budget, or no certified operand).
+
+  ## How the result's manifoldness was proven.
+  Proof* = enum
+    prNone    ## Not proven.
+    prWhole   ## The result was proven a closed, oriented, pinch-free 2-manifold.
+    prGivenA  ## Proven given that operand A is one (a localized splice).
+
+  ## Which faces of a boolean result may be verbatim faces of operand A.
+  Provenance* = object
+    ## The leading `keptPrefix` faces are copies of faces of A (0 = unknown).
+    keptPrefix*: int
+    ## With a known prefix: the faces of A the remaining faces were rebuilt from.
+    rebuiltFrom*: seq[int]
+    ## Optional precomputed geometry signatures of `rebuiltFrom` when `prev`
+    ## was consumed in place.
+    oldSigs*: Option[seq[Fingerprint]]
+    ## Manifoldness proof of the result.
+    proof*: Proof
+
+## Faces at most this many may be proven clean from scratch when an
+## uncertified operand enters a boolean.
+const SiCertifySmallFaces = 1024
+
+func defaultProvenance*(): Provenance =
+  Provenance(keptPrefix: 0, rebuiltFrom: @[], oldSigs: none(seq[Fingerprint]), proof: prNone)
 
 type
   BoolOp* = enum
@@ -1996,24 +2029,25 @@ proc finishSpliceBorrowed*(
 # ---------------------------------------------------------------------------
 
 ## 128-bit geometry signature of a face, used to match rebuilt faces.
+## Written without a nested closure: this runs once per face of the operand on
+## every boolean, and a closure environment there dominates the run.
 func faceGeomSignature*(mesh: PolyMesh, fi: int): Fingerprint =
   let fv = mesh.faces[fi].verts
-  let key = proc(vi: int): array[3, uint64] =
-    let p = mesh.verts[vi]
-    [cast[uint64](p.x), cast[uint64](p.y), cast[uint64](p.z)]
   var start = 0
   if fv.len == 3:
-    var best = key(fv[0])
+    let p0 = mesh.verts[fv[0]]
+    var best = [cast[uint64](p0.x), cast[uint64](p0.y), cast[uint64](p0.z)]
     for k in 1..<3:
-      let kk = key(fv[k])
+      let p = mesh.verts[fv[k]]
+      let kk = [cast[uint64](p.x), cast[uint64](p.y), cast[uint64](p.z)]
       if (kk[0], kk[1], kk[2]) < (best[0], best[1], best[2]):
         best = kk
         start = k
   var a = 0x6A09_E667_F3BC_C908'u64 xor uint64(fv.len)
   var b = 0xBB67_AE85_84CA_A73B'u64
   for k in 0..<fv.len:
-    let kk = key(fv[(start + k) mod fv.len])
-    for w in kk:
+    let p = mesh.verts[fv[(start + k) mod fv.len]]
+    for w in [cast[uint64](p.x), cast[uint64](p.y), cast[uint64](p.z)]:
       a = (rotateLeftBits(a, 23) xor w) * 0x9E37_79B9_7F4A_7C15'u64
       b = ((b xor rotateLeftBits(w, 31)) * 0xC2B2_AE3D_27D4_EB4F'u64).rotateLeftBits(29)
   Fingerprint(a: a xor (b shr 7), b: b xor rotateLeftBits(a, 13))
@@ -3831,10 +3865,14 @@ proc assembleCleanMesh*(
     let saved = m
     var changed = m.simplifyCoplanarMesh(fz)
     var undo: FaceVertsUndo = @[]
-    changed = changed or m.unfoldCoplanarSlivers(undo)
+    # Evaluate every stage: `or` short-circuits and would skip the later
+    # mesh mutations once an earlier stage reported a change.
+    let unfolded2 = m.unfoldCoplanarSlivers(undo)
+    changed = changed or unfolded2
     if fz.keys.len > 0:
       # Localized rebuilds only: whole-mesh booleans keep their triangulation.
-      changed = changed or m.delaunayFlipCoplanar()
+      let flipped = m.delaunayFlipCoplanar()
+      changed = changed or flipped
     if changed and m.countBadOrUnorientedEdges(fz) > 0:
       m = saved
   for f in mitems(m.faces):
@@ -3946,32 +3984,78 @@ proc run*(self: var PreparedCsgA, b: PolyMesh, op: BoolOp, bTag: Option[string],
 # Public boolean entry points
 # ---------------------------------------------------------------------------
 
+## True when bad edges of `mesh` lie on or near a frozen seam vertex (so a
+## localized failure could depend on the patch boundary).
+proc badEdgesNearFrozen*(mesh: PolyMesh, fz: Frozen): bool =
+  if fz.keys.len == 0 or mesh.faces.len == 0:
+    return true
+  let fmask = fz.mask(mesh.verts)
+  var halfEdges: seq[uint64] = @[]
+  for f in mesh.faces:
+    let n = f.verts.len
+    for i in 0..<n:
+      let u = f.verts[i]
+      let v = f.verts[(i + 1) mod n]
+      if u == v:
+        continue
+      if u < v:
+        halfEdges.add((uint64(u) shl 33) or (uint64(v) shl 1))
+      else:
+        halfEdges.add((uint64(v) shl 33) or (uint64(u) shl 1) or 1)
+  sortEdgeKeys(halfEdges, 33)
+  var frozenPts: seq[Vec3] = @[]
+  for k in fz.keys:
+    frozenPts.add(vec3(cast[float](k[0]), cast[float](k[1]), cast[float](k[2])))
+  let nearSq = 5e-4 * 5e-4
+  let nearFrozen = proc(vi: int): bool =
+    if isFrozen(fmask, vi):
+      return true
+    let p = mesh.verts[vi]
+    for fp in frozenPts:
+      if (p - fp).lenSq <= nearSq:
+        return true
+    false
+  var i = 0
+  let total = halfEdges.len
+  while i < total:
+    let ek = halfEdges[i] shr 1
+    var j = i + 1
+    while j < total and (halfEdges[j] shr 1) == ek:
+      inc j
+    if (j - i) == 1 and fz.seamEdge(fmask, mesh.verts, ek):
+      i = j
+      continue
+    if (j - i) != 2 or (halfEdges[i] xor halfEdges[i + 1]) != 1:
+      let u = int(ek shr 32)
+      let v = int(ek and 0xFFFF_FFFF'u64)
+      if nearFrozen(u) or nearFrozen(v):
+        return true
+    i = j
+  false
+
 ## Largest combined-extent / thinnest-operand-dimension ratio handled by
 ## normalizing to the combined extent.
 const BoolFeatureRatio* = 32.0
 ## Upper bound on normalized coordinates.
 const BoolMaxNormExtent* = 1.0e6
 
-## Perform a boolean between two closed solids, normalizing to a unit-ish frame
-## and retrying grazing seams with deterministic tool perturbations.
-##
-## Partial port of the Rust `boolean_op`: the global path, normalization and
-## retries are here; the localized fast path and Provenance/certificates are
-## still pending.
-proc booleanOp*(
+## Core boolean returning the result plus its Provenance (which faces came
+## verbatim from A and how manifoldness was proven).
+proc booleanOpWithProvenance*(
     a, b: PolyMesh,
     op: BoolOp,
-    bName: Option[string] = none(string),
-    opId: uint32 = 0'u32,
-): PolyMesh =
+    bName: Option[string],
+    opId: uint32,
+    arrangement: bool = true,
+): (PolyMesh, Provenance) =
   let bbA = a.aabb()
   let aValid = bbA.isValid
   let bbB = b.aabb()
   if not aValid or not bbB.isValid:
     case op
-    of boUnion: return if aValid: a else: b
-    of boDifference: return a
-    of boIntersect: return newPolyMesh()
+    of boUnion: return ((if aValid: a else: b), defaultProvenance())
+    of boDifference: return (a, defaultProvenance())
+    of boIntersect: return (newPolyMesh(), defaultProvenance())
 
   let cmin = bbA.min.min(bbB.min)
   let cmax = bbA.max.max(bbB.max)
@@ -3985,9 +4069,9 @@ proc booleanOp*(
     of boUnion:
       var outp = a
       outp.appendMesh(b)
-      return outp
-    of boDifference: return a
-    of boIntersect: return newPolyMesh()
+      return (outp, defaultProvenance())
+    of boDifference: return (a, defaultProvenance())
+    of boIntersect: return (newPolyMesh(), defaultProvenance())
 
   # Tolerances are absolute in normalized space, so they must be small against
   # the smallest operand feature, not the combined extent.
@@ -4024,6 +4108,81 @@ proc booleanOp*(
   let aRef = new(PolyMesh)
   aRef[] = a
 
+  # Output-sensitive fast path: rebuild only the faces of A near B and splice
+  # them onto the untouched rest. Order of attempts: localized exact, wider
+  # patch, then plane-split fallbacks.
+  type
+    LocalFailKind = enum
+      lfOk, lfCannotLocalize, lfBoundaryIssue, lfInteriorGrazing
+    LocalStepOutcome = object
+      kind: LocalFailKind
+      lp: LocalPatch
+      ps: PreparedSplice
+
+  let toWorld = proc(p: Vec3): Vec3 = nfFrame.toWorld(p)
+
+  proc localStep(tool: PolyMesh, wide: bool, arr: bool): LocalStepOutcome =
+    let lpOpt = selectLocalPatch(aRef[], tool, nfFrame, wide)
+    if lpOpt.isNone:
+      return LocalStepOutcome(kind: lfCannotLocalize)
+    let lp = lpOpt.get
+    var prep = withFaces(aRef, tool, nfFrame, some(lp))
+    prep.arrangement = arr
+    let (mm, bad) = prep.run(tool, op, tagStr, opId)
+    if prep.bvhA.neededFallback:
+      return LocalStepOutcome(kind: lfBoundaryIssue)
+    if bad != 0:
+      if badEdgesNearFrozen(mm, prep.frozen):
+        return LocalStepOutcome(kind: lfBoundaryIssue)
+      return LocalStepOutcome(kind: lfInteriorGrazing)
+    let ps = prepareSplice(lp, aRef[], mm, toWorld)
+    if ps.isNone:
+      return LocalStepOutcome(kind: lfBoundaryIssue)
+    LocalStepOutcome(kind: lfOk, lp: lp, ps: ps.get)
+
+  proc localAttempt(tool: PolyMesh): LocalStepOutcome =
+    let first = localStep(tool, false, arrangement)
+    case first.kind
+    of lfOk, lfCannotLocalize:
+      first
+    of lfBoundaryIssue:
+      let second = localStep(tool, true, arrangement)
+      if second.kind == lfOk:
+        second
+      elif second.kind == lfInteriorGrazing and arrangement:
+        localStep(tool, true, false)
+      else:
+        second
+    of lfInteriorGrazing:
+      if not arrangement:
+        first
+      else:
+        let third = localStep(tool, false, false)
+        if third.kind == lfOk:
+          third
+        elif third.kind == lfBoundaryIssue:
+          localStep(tool, true, false)
+        else:
+          third
+
+  var skipGlobalExact = false
+  if op != boIntersect:
+    let la = localAttempt(bRef)
+    if la.kind == lfOk:
+      return (
+        finishSpliceBorrowed(la.lp, aRef[], la.ps, opId),
+        Provenance(
+          keptPrefix: la.lp.keep.len,
+          rebuiltFrom: la.lp.patch,
+          oldSigs: none(seq[Fingerprint]),
+          proof: prGivenA,
+        ),
+      )
+    if la.kind == lfInteriorGrazing:
+      # Both arrangement modes failed strictly inside the patch far from any
+      # frozen seam vertex: the global exact pass would hit the same seam.
+      skipGlobalExact = true
+
   proc exactRun(arrangement: bool): (PolyMesh, int) =
     var prep = withFaces(aRef, bRef, nfFrame, none(LocalPatch))
     prep.arrangement = arrangement
@@ -4033,31 +4192,59 @@ proc booleanOp*(
       bad = pinchedVertexCount(r, none(seq[bool]))
     (r, bad)
 
-  var (res, bad0) = exactRun(true)
-  if bad0 != 0:
-    # The exact split hands what it cannot prove to the plane splitter; where the
-    # two meet badly, plane-split everything.
-    (res, bad0) = exactRun(false)
+  var res: PolyMesh
+  var bad0: int
+  if skipGlobalExact:
+    (res, bad0) = (newPolyMesh(), high(int))
+  else:
+    (res, bad0) = exactRun(arrangement)
+    if bad0 != 0 and arrangement:
+      # The exact split hands what it cannot prove to the plane splitter; where
+      # the two meet badly, plane-split everything.
+      (res, bad0) = exactRun(false)
   if bad0 == 0 and res.faces.len > 0:
-    return unnormalize(res)
+    return (unnormalize(res), Provenance(proof: prWhole))
   # A clean empty result is a real answer for cut/intersect.
   if bad0 == 0 and res.faces.len == 0 and op != boUnion:
-    return res
+    return (res, defaultProvenance())
 
   # Deterministic perturbation retry on grazing seams. On a touching union,
   # prefer a nudge that merges shells; keep a detached clean result as fallback.
   let unionLimit =
     if op == boUnion: connectedFaceGroups(a).len + connectedFaceGroups(b).len
     else: -1
-  var detachedFallback: Option[PolyMesh] = none(PolyMesh)
+  var detachedFallback: Option[(PolyMesh, Provenance)] = none((PolyMesh, Provenance))
+  var bp = bRef
+  # Localized retries first: a nudge can make the exact split succeed where the
+  # unperturbed arrangement grazed a seam.
+  if op != boIntersect:
+    for k in 0..<ToolPerturbations.len:
+      perturbTool(
+        bRef, k, bp,
+        if needsNorm: some((scale, center)) else: none((float, Vec3)))
+      let la = localAttempt(bp)
+      if la.kind == lfOk:
+        let r = finishSpliceBorrowed(la.lp, aRef[], la.ps, opId)
+        let sol = (r, Provenance(
+          keptPrefix: la.lp.keep.len,
+          rebuiltFrom: la.lp.patch,
+          oldSigs: none(seq[Fingerprint]),
+          proof: prGivenA))
+        if unionLimit >= 0 and connectedFaceGroups(sol[0]).len >= unionLimit:
+          if detachedFallback.isNone:
+            detachedFallback = some(sol)
+          continue
+        return sol
   var best = res
   var bestBad = bad0
-  var bp = bRef
   for k in 0..<ToolPerturbations.len:
     perturbTool(
       bRef, k, bp,
       if needsNorm: some((scale, center)) else: none((float, Vec3)))
     var prepK = withFaces(aRef, bp, nfFrame, none(LocalPatch))
+    # The reference reuses the global prep here, which by this point always
+    # has the arrangement splitter disabled (plane splitter only).
+    prepK.arrangement = false
     var (candK, badK) = prepK.run(bp, op, tagStr, opId)
     if badK == 0 and candK.faces.len > 0:
       badK = pinchedVertexCount(candK, none(seq[bool]))
@@ -4071,23 +4258,206 @@ proc booleanOp*(
         let bExt = fmax(fmax(bs.x, bs.y), bs.z)
         let thickness = 2.0 * abs(candK.signedVolume()) / fmax(area, 1e-300)
         if thickness < 5e-4 * bExt + 1e-4:
-          return newPolyMesh()
+          return (newPolyMesh(), defaultProvenance())
       let outMesh = unnormalize(candK)
       if unionLimit >= 0 and connectedFaceGroups(outMesh).len >= unionLimit:
         if detachedFallback.isNone:
-          detachedFallback = some(outMesh)
+          detachedFallback = some((outMesh, Provenance(proof: prWhole)))
         continue
-      return outMesh
+      return (outMesh, Provenance(proof: prWhole))
     if badK < bestBad:
       bestBad = badK
       best = candK
   if detachedFallback.isSome:
     return detachedFallback.get
-  unnormalize(best)
+  (unnormalize(best), defaultProvenance())
 
-## Batch boolean: fold the tools sequentially.
-## Partial port: the Rust version clusters pairwise-disjoint tools for speed
-## and falls back to binary sub-batches; this fold has the same semantics.
+proc certifyFromOperand*(
+    prev: PolyMesh, prevCertified: bool, res: PolyMesh, prov: Provenance,
+): SiVerdict
+
+proc silentNoopReason(a, b: PolyMesh, op: BoolOp, res: PolyMesh): Option[string]
+
+## Shared certified implementation, mirroring the reference
+## `boolean_op_with_certs` / `boolean_op_owned_step`: reject a result that
+## silently left operand A untouched (or empty) although the geometry
+## contradicts it, and redo the boolean with the plane splitter alone when
+## the incremental prover finds crossing faces in the arrangement result.
+## `stamp` writes the proven certificates back onto the result
+## (`boolean_op` does; `boolean_op_certified` does not).
+proc booleanOpCertifiedImpl(
+    a: PolyMesh,
+    knownACerts: Option[(bool, bool)],
+    b: PolyMesh,
+    op: BoolOp,
+    bName: Option[string],
+    opId: uint32,
+    stamp: bool,
+): (PolyMesh, (bool, bool)) =
+  var (res, prov) = booleanOpWithProvenance(a, b, op, bName, opId, true)
+  let noopMsg = silentNoopReason(a, b, op, res)
+  if noopMsg.isSome:
+    raise newException(ScultaError, noopMsg.get)
+  let aCerts = if knownACerts.isSome: knownACerts.get else: a.certificates()
+  let (aSi, aManifold) = aCerts
+  var si = certifyFromOperand(a, aSi, res, prov)
+  if si == svOverlap:
+    # The exact split left faces passing through each other: redo the boolean
+    # with the plane splitter alone, and keep that unless it is proven bad
+    # as well.
+    try:
+      let (alt, altProv) = booleanOpWithProvenance(a, b, op, bName, opId, false)
+      if silentNoopReason(a, b, op, alt).isNone:
+        let altSi = certifyFromOperand(a, aSi, alt, altProv)
+        if altSi != svOverlap:
+          (res, prov, si) = (alt, altProv, altSi)
+    except ScultaError:
+      discard
+  let siOk = si == svClear
+  let proofOk =
+    case prov.proof
+    of prWhole: true
+    of prGivenA: aManifold
+    of prNone: false
+  let manifold = proofOk and res.faces.len > 0 and
+    res.facesHaveDistinctVerts(prov.keptPrefix)
+  if stamp:
+    res.addCertificates(siOk, manifold)
+  (res, (siOk, manifold))
+
+## Perform a boolean between two closed solids, normalizing to a unit-ish frame
+## and retrying grazing seams with deterministic tool perturbations.
+proc booleanOp*(
+    a, b: PolyMesh,
+    op: BoolOp,
+    bName: Option[string] = none(string),
+    opId: uint32 = 0'u32,
+): PolyMesh =
+  booleanOpCertifiedImpl(a, none((bool, bool)), b, op, bName, opId, true)[0]
+
+proc booleanOpCertified*(
+    a: PolyMesh,
+    knownACerts: Option[(bool, bool)],
+    b: PolyMesh,
+    op: BoolOp,
+    bName: Option[string] = none(string),
+    opId: uint32 = 0'u32,
+): (PolyMesh, (bool, bool))
+
+## Apply a pairwise-disjoint group of tools in one batch. Merging the tools
+## into one operand yields the reference topology (one boolean pass instead of
+## N sequential ones), with a binary-split fallback on any bad seam.
+proc applyDisjointGroupOwned(
+    aIn: PolyMesh,
+    aCerts: (bool, bool),
+    group: seq[PolyMesh],
+    op: BoolOp,
+    bName: Option[string],
+    opId: uint32,
+): (PolyMesh, (bool, bool)) =
+  if group.len == 0:
+    return (aIn, aCerts)
+  if group.len == 1:
+    return booleanOpCertified(aIn, some(aCerts), group[0], op, bName, opId)
+  var merged = group[0]
+  for i in 1..<group.len:
+    merged.appendMesh(group[i])
+  try:
+    let (res, certs) = booleanOpCertified(aIn, some(aCerts), merged, op, bName, opId)
+    # Reference `boolean_op_owned_step(..., require_clean_edges=true)`: an
+    # empty result, or a result not proven manifold that still has bad
+    # edges, fails the merged attempt so the caller binary-splits instead.
+    if res.faces.len == 0 or
+        (not certs[1] and countBadOrUnorientedEdges(res, noFrozen()) != 0):
+      raise newException(ScultaError, "")
+    return (res, certs)
+  except ScultaError:
+    let mid = group.len div 2
+    let (left, leftCerts) =
+      applyDisjointGroupOwned(aIn, aCerts, group[0..<mid], op, bName, opId)
+    return applyDisjointGroupOwned(left, leftCerts, group[mid..^1], op, bName, opId)
+
+## Batch boolean with spatial clustering of pairwise-disjoint tools (up to 4
+## tools / 256 faces per pass); overlapping tools run sequentially.
+proc booleanBatchCertifiedImpl(
+    aIn: PolyMesh,
+    knownACerts: Option[(bool, bool)],
+    tools: seq[PolyMesh],
+    op: BoolOp,
+    bName: Option[string],
+    opId: uint32,
+): (PolyMesh, (bool, bool)) =
+  var acc = aIn
+  var accCerts = if knownACerts.isSome: knownACerts.get else: acc.certificates()
+  if tools.len == 0:
+    return (acc, accCerts)
+  if tools.len == 1:
+    return booleanOpCertified(acc, some(accCerts), tools[0], op, bName, opId)
+  if op == boIntersect:
+    for t in tools:
+      (acc, accCerts) = booleanOpCertified(acc, some(accCerts), t, op, bName, opId)
+    return (acc, accCerts)
+  const
+    MaxBatchTools = 4
+    MaxBatchFaces = 256
+  let targetScale = fmax(acc.aabb().size.len, 1e-6)
+  let disjEps = fmin(1e-4, 1e-4 * targetScale)
+  var bbs: seq[Aabb] = @[]
+  var dims: seq[float] = @[]
+  for t in tools:
+    let bb = t.aabb()
+    bbs.add(bb)
+    dims.add(bb.size.len)
+  var used = newSeq[bool](tools.len)
+  for i in 0..<tools.len:
+    if used[i]:
+      continue
+    used[i] = true
+    var group: seq[PolyMesh] = @[tools[i]]
+    var groupFaces = tools[i].faces.len
+    var batchBbs: seq[Aabb] = @[bbs[i]]
+    var groupBb = bbs[i]
+    var minToolDim = dims[i]
+    while group.len < MaxBatchTools:
+      var bestJ = -1
+      var bestBb = groupBb
+      var bestMin = minToolDim
+      var bestSpanSq = Inf
+      for j in (i + 1)..<tools.len:
+        if used[j] or groupFaces + tools[j].faces.len > MaxBatchFaces:
+          continue
+        var overlapsBatch = false
+        for bb in batchBbs:
+          if bb.overlaps(bbs[j], disjEps):
+            overlapsBatch = true
+            break
+        if overlapsBatch:
+          continue
+        var nextBb = groupBb
+        nextBb.includePoint(bbs[j].min)
+        nextBb.includePoint(bbs[j].max)
+        let spanSq = nextBb.size.lenSq
+        let nextMin = fmin(minToolDim, dims[j])
+        # Avoid merging tiny tools across a huge span.
+        if nextMin * nextMin < (0.04 * 0.04) * spanSq:
+          continue
+        if bestJ == -1 or spanSq < bestSpanSq:
+          bestJ = j
+          bestBb = nextBb
+          bestMin = nextMin
+          bestSpanSq = spanSq
+      if bestJ == -1:
+        break
+      group.add(tools[bestJ])
+      groupFaces += tools[bestJ].faces.len
+      batchBbs.add(bbs[bestJ])
+      groupBb = bestBb
+      minToolDim = bestMin
+      used[bestJ] = true
+    (acc, accCerts) = applyDisjointGroupOwned(acc, accCerts, group, op, bName, opId)
+  (acc, accCerts)
+
+## Batch boolean of `a` with multiple tool meshes.
 proc booleanBatch*(
     a: PolyMesh,
     tools: seq[PolyMesh],
@@ -4095,6 +4465,1059 @@ proc booleanBatch*(
     bName: Option[string] = none(string),
     opId: uint32 = 0'u32,
 ): PolyMesh =
-  result = a
-  for t in tools:
-    result = booleanOp(result, t, op, bName, opId)
+  var (res, certs) = booleanBatchCertifiedImpl(a, none((bool, bool)), tools, op, bName, opId)
+  res.addCertificates(certs[0], certs[1])
+  res
+
+# ---------------------------------------------------------------------------
+# Self-intersection detection
+# ---------------------------------------------------------------------------
+
+type
+  ## Verdict of the self-intersection check.
+  OverlapCheck* = enum
+    ocClear    ## No two shells cross, overlap or contain each other.
+    ocOverlap  ## Two shells cross, overlap coplanar, or one sits inside another.
+    ocUnverified ## The work budget ran out before the mesh could be cleared.
+
+const
+  ## Candidate triangle-pair / BVH-node visits allowed for the world-axis pass.
+  OverlapWorldBudget = 6_000_000'u64
+  ## Candidate visits allowed for the retry in the dominant-direction frame.
+  OverlapFrameBudget = 40_000_000'u64
+  ## AABB padding (in the unit-extent frame) of the self-intersection search.
+  SiAabbEps = 1e-6
+
+func clipPoly2dHalfplane(
+    poly: seq[(float, float)], a, b: (float, float)): seq[(float, float)] =
+  let n = poly.len
+  if n == 0:
+    return @[]
+  let dx = b[0] - a[0]
+  let dy = b[1] - a[1]
+  let side = proc(p: (float, float)): float = dx * (p[1] - a[1]) - dy * (p[0] - a[0])
+  var prev = poly[n - 1]
+  var prevS = side(prev)
+  for curr in poly:
+    let currS = side(curr)
+    let prevIn = prevS >= 0.0
+    let currIn = currS >= 0.0
+    if currIn:
+      if not prevIn:
+        let denom = prevS - currS
+        if abs(denom) > 1e-18:
+          let t = prevS / denom
+          result.add((prev[0] + (curr[0] - prev[0]) * t, prev[1] + (curr[1] - prev[1]) * t))
+      result.add(curr)
+    elif prevIn:
+      let denom = prevS - currS
+      if abs(denom) > 1e-18:
+        let t = prevS / denom
+        result.add((prev[0] + (curr[0] - prev[0]) * t, prev[1] + (curr[1] - prev[1]) * t))
+    prev = curr
+    prevS = currS
+
+func coplanarTrisOverlapArea(a, b: array[3, Vec3], n: Vec3): float =
+  let dropAxis =
+    if abs(n.x) >= abs(n.y) and abs(n.x) >= abs(n.z): 0
+    elif abs(n.y) >= abs(n.z): 1
+    else: 2
+  let proj = proc(p: Vec3): (float, float) =
+    case dropAxis
+    of 0: (p.y, p.z)
+    of 1: (p.z, p.x)
+    else: (p.x, p.y)
+  var pa = [proj(a[0]), proj(a[1]), proj(a[2])]
+  var pb = [proj(b[0]), proj(b[1]), proj(b[2])]
+  let cross2 = proc(p0, p1, p2: (float, float)): float =
+    (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0])
+  if cross2(pa[0], pa[1], pa[2]) < 0.0:
+    swap(pa[1], pa[2])
+  if cross2(pb[0], pb[1], pb[2]) < 0.0:
+    swap(pb[1], pb[2])
+  # Separating-edge reject: zero-area overlap.
+  let outside = proc(t: array[3, (float, float)], o: array[3, (float, float)]): bool =
+    for i in 0..<3:
+      let (e0, e1) = (t[i], t[(i + 1) mod 3])
+      var allOutside = true
+      for q in o:
+        if cross2(e0, e1, q) > 0.0:
+          allOutside = false
+          break
+      if allOutside:
+        return true
+    false
+  if outside(pa, pb) or outside(pb, pa):
+    return 0.0
+  var poly: seq[(float, float)] = @pa
+  for i in 0..<3:
+    poly = clipPoly2dHalfplane(poly, pb[i], pb[(i + 1) mod 3])
+    if poly.len < 3:
+      return 0.0
+  var area2 = 0.0
+  for i in 0..<poly.len:
+    let p0 = poly[i]
+    let p1 = poly[(i + 1) mod poly.len]
+    area2 += p0[0] * p1[1] - p1[0] * p0[1]
+  0.5 * abs(area2)
+
+func triPlaneOverlapInterval(
+    tri: array[3, Vec3], dists: array[3, float], lineDir: Vec3, eps: float,
+): Option[(float, float)] =
+  var tmin = Inf
+  var tmax = NegInf
+  var count = 0
+  for k in 0..2:
+    if abs(dists[k]) <= eps:
+      let t = tri[k].dot(lineDir)
+      tmin = fmin(tmin, t)
+      tmax = fmax(tmax, t)
+      inc count
+    let kn = (k + 1) mod 3
+    if (dists[k] > eps and dists[kn] < -eps) or (dists[k] < -eps and dists[kn] > eps):
+      let frac = dists[k] / (dists[k] - dists[kn])
+      let p = tri[k] + (tri[kn] - tri[k]) * frac
+      let t = p.dot(lineDir)
+      tmin = fmin(tmin, t)
+      tmax = fmax(tmax, t)
+      inc count
+  if count > 0: some((tmin, tmax)) else: none((float, float))
+
+## Exact triangle-triangle 3D overlap test.
+func trisOverlap3d(a, b: Tri, scale: float): bool =
+  let s = fmax(scale, 1e-9)
+  let planeEps = 1e-7 * s
+  let da = [
+    b.normal.dot(a.v[0]) - b.w,
+    b.normal.dot(a.v[1]) - b.w,
+    b.normal.dot(a.v[2]) - b.w,
+  ]
+  if (da[0] > planeEps and da[1] > planeEps and da[2] > planeEps) or
+      (da[0] < -planeEps and da[1] < -planeEps and da[2] < -planeEps):
+    return false
+  let db = [
+    a.normal.dot(b.v[0]) - a.w,
+    a.normal.dot(b.v[1]) - a.w,
+    a.normal.dot(b.v[2]) - a.w,
+  ]
+  if (db[0] > planeEps and db[1] > planeEps and db[2] > planeEps) or
+      (db[0] < -planeEps and db[1] < -planeEps and db[2] < -planeEps):
+    return false
+  let lineDir = a.normal.cross(b.normal)
+  if lineDir.lenSq < 1e-6:
+    # Parallel or nearly parallel planes: overlap only if genuinely coplanar
+    # and their 2D projections share positive area.
+    var far = false
+    for d in da:
+      if abs(d) > planeEps: far = true
+    for d in db:
+      if abs(d) > planeEps: far = true
+    if far:
+      return false
+    let area = coplanarTrisOverlapArea(a.v, b.v, a.normal)
+    let areaEps = 1e-10 * s * s
+    return area > areaEps
+  # Non-parallel planes: a triangle strictly on one side cannot intersect.
+  if (da[0] > 0.0 and da[1] > 0.0 and da[2] > 0.0) or
+      (da[0] < 0.0 and da[1] < 0.0 and da[2] < 0.0) or
+      (db[0] > 0.0 and db[1] > 0.0 and db[2] > 0.0) or
+      (db[0] < 0.0 and db[1] < 0.0 and db[2] < 0.0):
+    return false
+  let d = lineDir.normalized
+  let exactEps = 1e-12 * s
+  let ia = triPlaneOverlapInterval(a.v, da, d, exactEps)
+  if ia.isNone:
+    return false
+  let ib = triPlaneOverlapInterval(b.v, db, d, exactEps)
+  if ib.isNone:
+    return false
+  fmax(ia.get[0], ib.get[0]) < fmin(ia.get[1], ib.get[1]) - planeEps
+
+## Pair predicate of the self-intersection check: triangles sharing a vertex
+## index or a coincident (unwelded) vertex position are adjacent, not
+## intersecting.
+func siPairOverlaps(vi: array[3, int], ti: Tri, vj: array[3, int], tj: Tri): bool =
+  if vi[0] == vj[0] or vi[0] == vj[1] or vi[0] == vj[2] or
+      vi[1] == vj[0] or vi[1] == vj[1] or vi[1] == vj[2] or
+      vi[2] == vj[0] or vi[2] == vj[1] or vi[2] == vj[2]:
+    return false
+  # First test of trisOverlap3d: tj strictly on one side of ti's plane.
+  let planeEps = 1e-7
+  let d = [
+    ti.normal.dot(tj.v[0]) - ti.w,
+    ti.normal.dot(tj.v[1]) - ti.w,
+    ti.normal.dot(tj.v[2]) - ti.w,
+  ]
+  if (d[0] > planeEps and d[1] > planeEps and d[2] > planeEps) or
+      (d[0] < -planeEps and d[1] < -planeEps and d[2] < -planeEps):
+    return false
+  let weldSq = 1e-5 * 1e-5
+  for p in ti.v:
+    for q in tj.v:
+      if (p - q).lenSq <= weldSq:
+        return false
+  trisOverlap3d(ti, tj, 1.0)
+
+func satAdd(work: var uint64, x: uint64) =
+  if work > high(uint64) - x:
+    work = high(uint64)
+  else:
+    work += x
+
+## One pass of the self-intersection check in an optional orthonormal frame.
+proc selfIntersectionPass(
+    mesh: PolyMesh, frame: Option[array[3, Vec3]], budget: uint64,
+): (OverlapCheck, Option[Vec3]) =
+  var work: uint64 = 0
+  if mesh.faces.len < 2:
+    return (ocClear, none(Vec3))
+  let bb = mesh.aabb()
+  if not bb.isValid:
+    return (ocClear, none(Vec3))
+  let extent = fmax(fmax(bb.size.x, bb.size.y), bb.size.z)
+  if not extent.isFinite or extent <= 0.0:
+    return (ocClear, none(Vec3))
+  let center = (bb.min + bb.max) * 0.5
+  let shift =
+    if fmax(fmax(abs(center.x), abs(center.y)), abs(center.z)) > 2.0 * extent: center
+    else: Vec3Zero
+  let invScale = 1.0 / extent
+  let xf = proc(p: Vec3): Vec3 =
+    let q = (p - shift) * invScale
+    if frame.isSome:
+      let f = frame.get
+      vec3(q.dot(f[0]), q.dot(f[1]), q.dot(f[2]))
+    else:
+      q
+  let aabbEps = SiAabbEps
+
+  var tris: seq[Tri] = @[]
+  var triV: seq[array[3, int]] = @[]
+  for fi in 0..<mesh.faces.len:
+    for t in mesh.triangulateFace(fi):
+      let (a, b, c) = (t[0], t[1], t[2])
+      if a == b or b == c or c == a:
+        continue
+      let tri = fromVertsRel(xf(mesh.verts[a]), xf(mesh.verts[b]), xf(mesh.verts[c]))
+      if tri.isSome:
+        tris.add(tri.get)
+        triV.add([a, b, c])
+  let nt = tris.len
+  if nt < 2:
+    return (ocClear, none(Vec3))
+  let bvh = build(tris)
+  var hits: seq[uint32] = @[]
+
+  for i in 0..<nt:
+    let vi = triV[i]
+    let ti = tris[i]
+    bvh.queryAabb(ti.aabb, aabbEps, hits)
+    satAdd(work, uint64(hits.len + 1))
+    if work > budget:
+      return (ocUnverified, none(Vec3))
+    for jU32 in hits:
+      let j = int(jU32)
+      if j <= i:
+        continue
+      let vj = triV[j]
+      if siPairOverlaps(vi, ti, vj, tris[j]):
+        let witness = (
+          mesh.verts[vi[0]] + mesh.verts[vi[1]] + mesh.verts[vi[2]] +
+          mesh.verts[vj[0]] + mesh.verts[vj[1]] + mesh.verts[vj[2]]
+        ) * (1.0 / 6.0)
+        return (ocOverlap, some(witness))
+  (ocClear, none(Vec3))
+
+## Orthonormal frame whose first axis is the dominant direction of the mesh's
+## longest triangle edges (power iteration on their length-weighted
+## covariance). Deterministic.
+func dominantEdgeFrame(mesh: PolyMesh): array[3, Vec3] =
+  var c: array[3, array[3, float]]
+  for fi in 0..<mesh.faces.len:
+    for tri in mesh.triangulateFace(fi):
+      let p = [mesh.verts[tri[0]], mesh.verts[tri[1]], mesh.verts[tri[2]]]
+      var best = Vec3Zero
+      for k in 0..2:
+        let e = p[(k + 1) mod 3] - p[k]
+        if e.lenSq > best.lenSq:
+          best = e
+      let l = best.len
+      if not l.isFinite or l < 1e-300:
+        continue
+      let d = [best.x, best.y, best.z]
+      for r in 0..2:
+        let dr = d[r] / l
+        for s in 0..2:
+          c[r][s] += dr * d[s]
+  var v = vec3(0.6123, 0.5231, 0.5929).normalized
+  for _ in 0..<64:
+    let w = vec3(
+      c[0][0] * v.x + c[0][1] * v.y + c[0][2] * v.z,
+      c[1][0] * v.x + c[1][1] * v.y + c[1][2] * v.z,
+      c[2][0] * v.x + c[2][1] * v.y + c[2][2] * v.z,
+    )
+    let l = w.len
+    if not l.isFinite or l < 1e-300:
+      break
+    v = w / l
+  let helper = if abs(v.x) < 0.9: vec3(1.0, 0.0, 0.0) else: vec3(0.0, 1.0, 0.0)
+  let u = v.cross(helper).normalized
+  let w = v.cross(u).normalized
+  [v, u, w]
+
+## Deterministic fallback orthonormal frames for isotropic edge covariance.
+func fallbackOverlapFrames(): array[4, array[3, Vec3]] =
+  let s = 1.0 / sqrt(2.0)
+  let phi = 0.5 * (1.0 + sqrt(5.0))
+  let g0 = vec3(1.0, phi, 1.0 / phi).normalized
+  let g1 = g0.cross(vec3(-phi, 1.0, 0.0)).normalized
+  let g2 = g0.cross(g1).normalized
+  [
+    [vec3(s, s, 0.0), vec3(-s, s, 0.0), vec3(0.0, 0.0, 1.0)],
+    [vec3(s, 0.0, s), vec3(0.0, 1.0, 0.0), vec3(-s, 0.0, s)],
+    [vec3(1.0, 0.0, 0.0), vec3(0.0, s, s), vec3(0.0, -s, s)],
+    [g0, g1, g2],
+  ]
+
+proc checkSelfIntersections*(mesh: PolyMesh, budget: uint64): OverlapCheck
+proc checkSelfIntersectionsWithWitness*(
+    mesh: PolyMesh, budget: uint64,
+): (OverlapCheck, Option[Vec3])
+
+## Fast BVH-accelerated geometric self-intersection detector for a single mesh.
+proc hasSelfIntersections*(mesh: PolyMesh): bool =
+  checkSelfIntersections(mesh, high(uint64)) == ocOverlap
+
+## Candidate triangle-pair visits the strict/observe self-intersection check
+## may spend.
+const SelfIntersectionBudget* = 40_000_000'u64
+
+## `hasSelfIntersections` with a work budget (candidate triangle pairs
+## visited). Returns `ocUnverified` when the budget runs out.
+proc checkSelfIntersections*(mesh: PolyMesh, budget: uint64): OverlapCheck =
+  checkSelfIntersectionsWithWitness(mesh, budget)[0]
+
+## Same as `checkSelfIntersections`, also returning the world-space midpoint
+## of the first self-intersecting triangle pair when overlap is found.
+proc checkSelfIntersectionsWithWitness*(
+    mesh: PolyMesh, budget: uint64,
+): (OverlapCheck, Option[Vec3]) =
+  if mesh.selfIntersectionCertified:
+    return (ocClear, none(Vec3))
+  # World axes first; thin diagonal geometry that defeats axis-aligned boxes
+  # gets fast probes in the dominant edge frame and deterministic fallback
+  # frames before spending the full budget.
+  let probe = min(budget, OverlapWorldBudget)
+  let first = selfIntersectionPass(mesh, none(array[3, Vec3]), probe)
+  if first[0] != ocUnverified or budget <= OverlapWorldBudget:
+    return first
+  let dom = dominantEdgeFrame(mesh)
+  let second = selfIntersectionPass(mesh, some(dom), probe)
+  if second[0] != ocUnverified:
+    return second
+  for fb in fallbackOverlapFrames():
+    let r = selfIntersectionPass(mesh, some(fb), probe)
+    if r[0] != ocUnverified:
+      return r
+  selfIntersectionPass(mesh, some(dom), budget)
+
+# ---------------------------------------------------------------------------
+# Multi-shell overlap
+# ---------------------------------------------------------------------------
+
+proc checkOverlappingComponents*(mesh: PolyMesh): OverlapCheck
+
+## Fast per-component AABB + BVH inter-shell overlap check.
+proc hasOverlappingComponents*(mesh: PolyMesh): bool =
+  checkOverlappingComponents(mesh) == ocOverlap
+
+## One pass of the multi-shell overlap check. `none` means the work budget ran
+## out before a verdict.
+proc overlapPass(
+    mesh: PolyMesh,
+    compFaces: seq[seq[int]],
+    compVols: seq[float],
+    globalBb: Aabb,
+    frame: Option[array[3, Vec3]],
+    budget: uint64,
+): Option[OverlapCheck] =
+  let nc = compFaces.len
+  let extent = fmax(fmax(globalBb.size.x, globalBb.size.y), globalBb.size.z)
+  if not extent.isFinite or extent <= 0.0:
+    return some(ocClear)
+  let center = (globalBb.min + globalBb.max) * 0.5
+  let shift =
+    if fmax(fmax(abs(center.x), abs(center.y)), abs(center.z)) > 2.0 * extent: center
+    else: Vec3Zero
+  let invScale = 1.0 / extent
+  let aabbEps = 1e-6
+  let xf = proc(p: Vec3): Vec3 =
+    let q = (p - shift) * invScale
+    if frame.isSome:
+      let f = frame.get
+      vec3(q.dot(f[0]), q.dot(f[1]), q.dot(f[2]))
+    else:
+      q
+
+  # Parallel `triComp` sidecar holds shell id; `firstTri[c]` is shell c's first tri.
+  var tris: seq[Tri] = @[]
+  var triComp: seq[uint32] = @[]
+  var firstTri = newSeq[uint32](nc)
+  for i in 0..<nc:
+    firstTri[i] = high(uint32)
+  for cid, cFaces in compFaces:
+    for fi in cFaces:
+      for t in mesh.triangulateFace(fi):
+        let tri = fromVertsRel(xf(mesh.verts[t[0]]), xf(mesh.verts[t[1]]), xf(mesh.verts[t[2]]))
+        if tri.isSome:
+          if firstTri[cid] == high(uint32):
+            firstTri[cid] = uint32(tris.len)
+          tris.add(tri.get)
+          triComp.add(uint32(cid))
+  let bvh = build(tris)
+  var work: uint64 = 0
+
+  # Triangle-triangle crossing or coplanar face overlap between different shells.
+  var hits: seq[uint32] = @[]
+  for i, ta in tris:
+    bvh.queryAabb(ta.aabb, aabbEps, hits)
+    satAdd(work, uint64(hits.len + 1))
+    let ca = triComp[i]
+    for jU32 in hits:
+      let j = int(jU32)
+      if j <= i:
+        continue
+      if triComp[j] != ca and trisOverlap3d(ta, tris[j], 1.0):
+        return some(ocOverlap)
+    if work > budget:
+      return none(OverlapCheck)
+
+  # Solid-inside-solid full containment (valid negative-volume inner cavities
+  # are skipped): one ray per positive shell through the shared BVH.
+  const Rays: array[3, Vec3] = [
+    Vec3(x: 0.7310552815, y: 0.5178911243, z: 0.4442371891),
+    Vec3(x: 0.3917284512, y: 0.8129471638, z: 0.4309184726),
+    Vec3(x: 0.5521938476, y: 0.2917463851, z: 0.7809815432),
+  ]
+  var nPos = 0
+  for v in compVols:
+    if v > 1e-12:
+      inc nPos
+  if nPos < 2:
+    return some(ocClear)
+  var crossings = newSeq[uint32](nc)
+  var touched: seq[uint32] = @[]
+  let maxRayPad =
+    if bvh.rootAabb.isValid: fmax(1e-4, 1e-5 * bvh.rootAabb.size.len)
+    else: 1e-4
+  for ci in 0..<nc:
+    if compVols[ci] <= 1e-12 or firstTri[ci] == high(uint32):
+      continue
+    let p = tris[int(firstTri[ci])].centroid
+    let pLo = p + splat(maxRayPad)
+    let pHi = p - splat(maxRayPad)
+    var resolved = false
+    for rayIdx in 0..<Rays.len:
+      let rayDir = Rays[rayIdx]
+      let invDir = vec3(1.0 / rayDir.x, 1.0 / rayDir.y, 1.0 / rayDir.z)
+      for t in touched:
+        crossings[int(t)] = 0
+      touched.setLen(0)
+      var budgetExceeded = false
+      let completed = bvh.bvh.traversePosRay(pLo, pHi, invDir,
+        proc(leaf: openArray[uint32]): bool =
+          for ti in leaf:
+            inc work
+            if work > budget:
+              budgetExceeded = true
+              return false
+            let tiU = int(ti)
+            let cj = int(triComp[tiU])
+            if cj == ci or compVols[cj] <= 1e-12:
+              continue
+            let t = tris[tiU]
+            let triPad = aabbRayPad(t.aabb)
+            if not rayHitsAabbPadded(p, invDir, t.aabb, triPad):
+              continue
+            case rayTriIntersect(p, rayDir, t.v[0], t.v[1], t.v[2])
+            of rhHit:
+              if crossings[cj] == 0:
+                touched.add(uint32(cj))
+              crossings[cj] += 1
+            of rhGraze:
+              return false
+            of rhMiss:
+              discard
+          true)
+      if budgetExceeded or work > budget:
+        return none(OverlapCheck)
+      if completed:
+        resolved = true
+        break
+    if resolved:
+      var anyOdd = false
+      for t in touched:
+        if (crossings[int(t)] and 1) == 1:
+          anyOdd = true
+          break
+      if anyOdd:
+        return some(ocOverlap)
+    else:
+      # Every ray grazed an edge or vertex: exact generalized winding number.
+      satAdd(work, uint64(tris.len))
+      if work > budget:
+        return none(OverlapCheck)
+      var wn = newSeq[float](nc)
+      for ti, t in tris:
+        let cj = int(triComp[ti])
+        if cj == ci or compVols[cj] <= 1e-12:
+          continue
+        wn[cj] += triHalfSolidAngle(t, p)
+      let inv2pi = 1.0 / (2.0 * PI)
+      for w in wn:
+        if abs(w * inv2pi) > 0.5:
+          return some(ocOverlap)
+
+  some(ocClear)
+
+## Multi-shell overlap check: shells are labelled by union-find, then a single
+## triangle BVH finds candidate pairs across shells.
+proc checkOverlappingComponents*(mesh: PolyMesh): OverlapCheck =
+  let nFaces = mesh.faces.len
+  if nFaces < 2:
+    return ocClear
+  let compFaces = connectedFaceGroups(mesh)
+  let nc = compFaces.len
+  if nc <= 1:
+    return ocClear
+
+  # Per-component scale-invariant signed compactness and global bounds.
+  var compVols: seq[float] = @[]
+  var globalBb = emptyAabb()
+  for cFaces in compFaces:
+    var compBb = emptyAabb()
+    for fi in cFaces:
+      for vi in mesh.faces[fi].verts:
+        compBb.includePoint(mesh.verts[vi])
+        globalBb.includePoint(mesh.verts[vi])
+    if not compBb.isValid:
+      compVols.add(0.0)
+      continue
+    let cExt = fmax(fmax(compBb.size.x, compBb.size.y), compBb.size.z)
+    if not cExt.isFinite or cExt <= 0.0:
+      compVols.add(0.0)
+      continue
+    let cOrig = compBb.min
+    let cInv = 1.0 / cExt
+    var vol6 = 0.0
+    var area2 = 0.0
+    for fi in cFaces:
+      for t in mesh.triangulateFace(fi):
+        let va = (mesh.verts[t[0]] - cOrig) * cInv
+        let vb = (mesh.verts[t[1]] - cOrig) * cInv
+        let vc = (mesh.verts[t[2]] - cOrig) * cInv
+        vol6 += va.dot(vb.cross(vc))
+        area2 += (vb - va).cross(vc - va).len
+    let area = 0.5 * area2
+    let compactness =
+      if area > 0.0 and area.isFinite and vol6.isFinite:
+        (vol6 / 6.0) / pow(area, 1.5)
+      else:
+        0.0
+    compVols.add(compactness)
+  if not globalBb.isValid:
+    return ocClear
+
+  # One BVH over every triangle tagged with its shell id. World axes first,
+  # then the dominant edge frame, then deterministic fallback frames.
+  let first = overlapPass(mesh, compFaces, compVols, globalBb, none(array[3, Vec3]), OverlapWorldBudget)
+  if first.isSome:
+    return first.get
+  let frame = dominantEdgeFrame(mesh)
+  let second = overlapPass(mesh, compFaces, compVols, globalBb, some(frame), OverlapWorldBudget)
+  if second.isSome:
+    return second.get
+  for fb in fallbackOverlapFrames():
+    let r = overlapPass(mesh, compFaces, compVols, globalBb, some(fb), OverlapWorldBudget)
+    if r.isSome:
+      return r.get
+  let last = overlapPass(mesh, compFaces, compVols, globalBb, some(frame), OverlapFrameBudget)
+  if last.isSome: last.get else: ocUnverified
+
+## Human-readable location of bad (non-manifold) edges, for strict-mode
+## diagnostics. `none` when the mesh has no bad edges.
+proc diagnoseBadEdges*(mesh: PolyMesh): Option[string] =
+  if mesh.faces.len == 0 or mesh.verts.len == 0:
+    return none(string)
+  var halfEdges: seq[(uint32, uint32, int8)] = @[]
+  for f in mesh.faces:
+    let n = f.verts.len
+    for i in 0..<n:
+      let u = f.verts[i]
+      let v = f.verts[(i + 1) mod n]
+      if u == v or u >= mesh.verts.len or v >= mesh.verts.len:
+        continue
+      if u < v:
+        halfEdges.add((uint32(u), uint32(v), 1'i8))
+      else:
+        halfEdges.add((uint32(v), uint32(u), -1'i8))
+  if halfEdges.len == 0:
+    return none(string)
+  halfEdges.sort(proc(a, b: (uint32, uint32, int8)): int =
+    result = cmp(a[0], b[0])
+    if result == 0:
+      result = cmp(a[1], b[1])
+  )
+
+  var sum = Vec3Zero
+  var badBb = emptyAabb()
+  var badCount = 0
+  var i = 0
+  let total = halfEdges.len
+  while i < total:
+    let (u, v, _) = halfEdges[i]
+    var j = i + 1
+    var dirSum = int(halfEdges[i][2])
+    while j < total and halfEdges[j][0] == u and halfEdges[j][1] == v:
+      dirSum += int(halfEdges[j][2])
+      inc j
+    let count = j - i
+    if count != 2 or dirSum != 0:
+      let pu = mesh.verts[int(u)]
+      let pv = mesh.verts[int(v)]
+      if pu.isFinite and pv.isFinite:
+        sum = sum + (pu + pv) * 0.5
+        badBb.includePoint(pu)
+        badBb.includePoint(pv)
+        inc badCount
+    i = j
+  if badCount == 0 or not badBb.isValid:
+    return none(string)
+  let centroid = sum * (1.0 / float(badCount))
+  let span = badBb.size
+  let meshExt = mesh.aabb().size
+  let scale = fmax(fmax(fmax(meshExt.x, meshExt.y), meshExt.z), 1e-9)
+  let planeTol = 1e-4 * scale
+  let delta = clamp(0.02 * scale, 1e-3, 1.0)
+  var planeHint = none(string)
+  if span.z <= planeTol and (span.x > planeTol or span.y > planeTol):
+    planeHint = some(
+      "coplanar at z=" & formatFloat(centroid.z, ffDecimal, 3) &
+        "; extend cutter/overlap past z=" & formatFloat(centroid.z, ffDecimal, 3) &
+        " by +" & formatFloat(delta, ffDecimal, 3))
+  elif span.x <= planeTol and (span.y > planeTol or span.z > planeTol):
+    planeHint = some(
+      "coplanar at x=" & formatFloat(centroid.x, ffDecimal, 3) &
+        "; extend cutter/overlap past x=" & formatFloat(centroid.x, ffDecimal, 3) &
+        " by +" & formatFloat(delta, ffDecimal, 3))
+  elif span.y <= planeTol and (span.x > planeTol or span.z > planeTol):
+    planeHint = some(
+      "coplanar at y=" & formatFloat(centroid.y, ffDecimal, 3) &
+        "; extend cutter/overlap past y=" & formatFloat(centroid.y, ffDecimal, 3) &
+        " by +" & formatFloat(delta, ffDecimal, 3))
+  if planeHint.isSome:
+    some("at (" & formatFloat(centroid.x, ffDecimal, 3) & ", " &
+      formatFloat(centroid.y, ffDecimal, 3) & ", " &
+      formatFloat(centroid.z, ffDecimal, 3) & ") [" & $badCount & " bad edges, " &
+      planeHint.get & "]")
+  else:
+    some("at (" & formatFloat(centroid.x, ffDecimal, 3) & ", " &
+      formatFloat(centroid.y, ffDecimal, 3) & ", " &
+      formatFloat(centroid.z, ffDecimal, 3) & ") [" & $badCount & " bad edges, span=[" &
+      formatFloat(span.x, ffDecimal, 3) & "," & formatFloat(span.y, ffDecimal, 3) & "," &
+      formatFloat(span.z, ffDecimal, 3) & "]]; extend cutter/overlap by +" &
+      formatFloat(delta, ffDecimal, 3) & " or nudge seam slightly")
+
+## Detect coplanar/grazing axis-aligned bounding planes between two boolean
+## operands and return a concrete edit hint.
+proc diagnoseBooleanPair*(a, b: PolyMesh, op: BoolOp): Option[string] =
+  let bbA = a.aabb()
+  let bbB = b.aabb()
+  if not bbA.isValid or not bbB.isValid:
+    return none(string)
+  let ext = bbA.max.max(bbB.max) - bbA.min.min(bbB.min)
+  let scale = fmax(fmax(fmax(ext.x, ext.y), ext.z), 1e-9)
+  let tol = 1e-4 * scale
+  let delta = clamp(0.02 * scale, 1e-3, 1.0)
+  let axes = ['x', 'y', 'z']
+  let aMin = [bbA.min.x, bbA.min.y, bbA.min.z]
+  let aMax = [bbA.max.x, bbA.max.y, bbA.max.z]
+  let bMin = [bbB.min.x, bbB.min.y, bbB.min.z]
+  let bMax = [bbB.max.x, bbB.max.y, bbB.max.z]
+  var hits: seq[string] = @[]
+  for k in 0..2:
+    let ax = axes[k]
+    if abs(aMin[k] - bMin[k]) <= tol:
+      hits.add($ax & "=" & formatFloat(aMin[k], ffDecimal, 3) & " (min)")
+    if abs(aMax[k] - bMax[k]) <= tol:
+      hits.add($ax & "=" & formatFloat(aMax[k], ffDecimal, 3) & " (max)")
+    if abs(aMax[k] - bMin[k]) <= tol:
+      hits.add($ax & "=" & formatFloat(aMax[k], ffDecimal, 3) & " (tangent)")
+    if abs(aMin[k] - bMax[k]) <= tol:
+      hits.add($ax & "=" & formatFloat(aMin[k], ffDecimal, 3) & " (tangent)")
+  if hits.len == 0:
+    return none(string)
+  let action =
+    case op
+    of boDifference: "extend cutter past coplanar face by +" & formatFloat(delta, ffDecimal, 3)
+    of boUnion: "increase overlap past tangent/coplanar face by +" & formatFloat(delta, ffDecimal, 3)
+    of boIntersect: "widen overlap past coplanar face by +" & formatFloat(delta, ffDecimal, 3)
+  some("coplanar/grazing face at " & hits.join(", ") & "; " & action)
+
+## Looks for a surface sample of `probe` (vertices and face centroids) that
+## is decisively inside (`wantInside`) or outside `container`: on the wanted
+## side and at least 0.1% of the probe's thinnest dimension away from the
+## container's surface. Returns the container/probe size ratio then.
+proc surfaceSampleDecisive(container, probe: PolyMesh, wantInside: bool): Option[float] =
+  let bbC = container.aabb()
+  let bbP = probe.aabb()
+  if not bbC.isValid or not bbP.isValid or
+      abs(probe.signedVolume()) <= 0.0 or abs(container.signedVolume()) <= 0.0:
+    return none(float)
+  let sp = bbP.size()
+  let pMax = fmax(fmax(sp.x, sp.y), sp.z)
+  if not pMax.isFinite or pMax <= 0.0:
+    return none(float)
+  var pMin = pMax
+  for d in [sp.x, sp.y, sp.z]:
+    if d > pMax * 1e-12 and d < pMin:
+      pMin = d
+  # Work in probe-sized coordinates so the ray tolerances are small
+  # against the probe.
+  let c = bbP.center()
+  let inv = 1.0 / pMin
+  let toLocal = proc(p: Vec3): Vec3 = (p - c) * inv
+  var tris: seq[Tri] = @[]
+  for fi in 0..<container.faces.len:
+    for t in container.triangulateFace(fi):
+      let tri = fromVerts(
+        toLocal(container.verts[t[0]]),
+        toLocal(container.verts[t[1]]),
+        toLocal(container.verts[t[2]]))
+      if tri.isSome:
+        tris.add(tri.get)
+  var bvh = build(tris)
+  let delta = 1e-3
+  let vStride = max(probe.verts.len div 48, 1)
+  let fStride = max(probe.faces.len div 48, 1)
+  var near: seq[uint32] = @[]
+  proc probeSample(wantInside: bool,
+      bbC: Aabb, pMin: float, tris: seq[Tri], bvh: var TriBvh,
+      delta: float, near: var seq[uint32], p: Vec3, c: Vec3,
+      inv: float): Option[float] =
+    if not p.isFinite:
+      return none(float)
+    let q = (p - c) * inv
+    if bvh.pointInside(tris, q) != wantInside:
+      return none(float)
+    bvh.queryAabb(Aabb(min: q, max: q), delta, near)
+    for ti in near:
+      let t = tris[int(ti)]
+      if (spatial.closestPtOnTri(q, t.v[0], t.v[1], t.v[2]) - q).lenSq() <=
+          delta * delta:
+        return none(float)
+    let sc = bbC.size()
+    some(fmax(fmax(sc.x, sc.y), sc.z) / pMin)
+  var vi = 0
+  while vi < probe.verts.len:
+    let r = probeSample(wantInside, bbC, pMin, tris, bvh,
+      delta, near, probe.verts[vi], c, inv)
+    if r.isSome:
+      return r
+    vi += vStride
+  var fi = 0
+  while fi < probe.faces.len:
+    let r = probeSample(wantInside, bbC, pMin, tris, bvh,
+      delta, near, probe.faceCentroid(fi), c, inv)
+    if r.isSome:
+      return r
+    fi += fStride
+  none(float)
+
+## Safety net against a boolean that silently returns operand A untouched
+## (or nothing) although the geometry contradicts it. Only decisive when
+## the result looks unchanged or empty, so it is free otherwise.
+proc silentNoopReason(a, b: PolyMesh, op: BoolOp, res: PolyMesh): Option[string] =
+  if a.faces.len == 0 or b.faces.len == 0:
+    return none(string)
+  if res.faces.len == 0:
+    case op
+    of boDifference:
+      if surfaceSampleDecisive(b, a, false).isSome:
+        return some("cut: removed the whole part although it extends " &
+          "outside the cutter (boolean failed; rescale or split the operation)")
+    of boIntersect:
+      let ratio = surfaceSampleDecisive(a, b, true)
+      if ratio.isSome:
+        return some("intersect: returned nothing although the operands " &
+          "overlap (size ratio " & rustExp(ratio.get, 1) &
+          " is beyond what the boolean tolerance resolves; " &
+          "rescale or split the operation)")
+    of boUnion:
+      discard
+    return none(string)
+  let va = a.signedVolume()
+  let vr = res.signedVolume()
+  if op == boIntersect or res.verts.len != a.verts.len or
+      res.faces.len > max(a.faces.len, 1) * 2 or
+      abs(va - vr) > 1e-12 * abs(va):
+    return none(string)
+  # For cut the evidence is a point of B well inside A; for union, well
+  # outside A.
+  let wantInside = op == boDifference
+  let ratio = surfaceSampleDecisive(a, b, wantInside)
+  if ratio.isNone:
+    return none(string)
+  let (name, what) =
+    if wantInside:
+      ("cut", "removed no material although the cutter penetrates the part")
+    else:
+      ("add", "added nothing although the tool extends outside the part")
+  let pairHint = diagnoseBooleanPair(a, b, op)
+  let hint = if pairHint.isSome: "; " & pairHint.get else: ""
+  some(name & ": " & what & " (part/tool size ratio " &
+    rustExp(ratio.get, 1) &
+    " is beyond what the boolean tolerance resolves; " &
+    "rescale or split the operation)" & hint)
+
+## Boolean taking optional pre-verified certificates on `a` and returning
+## `(result, (siCertified, manifoldCertified))`. The self-intersection proof is
+## incremental: only pairs involving faces rebuilt by the boolean are tested.
+## Like the reference, this does not stamp the certificates onto the result.
+proc booleanOpCertified*(
+    a: PolyMesh,
+    knownACerts: Option[(bool, bool)],
+    b: PolyMesh,
+    op: BoolOp,
+    bName: Option[string] = none(string),
+    opId: uint32 = 0'u32,
+): (PolyMesh, (bool, bool)) =
+  booleanOpCertifiedImpl(a, knownACerts, b, op, bName, opId, false)
+
+## Like `booleanOpCertified`, consuming the left operand.
+proc booleanOpOwnedCertified*(
+    a: PolyMesh,
+    knownACerts: Option[(bool, bool)],
+    b: PolyMesh,
+    op: BoolOp,
+    bName: Option[string] = none(string),
+    opId: uint32 = 0'u32,
+): (PolyMesh, (bool, bool)) =
+  booleanOpCertified(a, knownACerts, b, op, bName, opId)
+
+## Batch boolean returning `(result, certificates)` with spatial clustering.
+proc booleanBatchCertified*(
+    a: PolyMesh,
+    knownACerts: Option[(bool, bool)],
+    tools: seq[PolyMesh],
+    op: BoolOp,
+    bName: Option[string] = none(string),
+    opId: uint32 = 0'u32,
+): (PolyMesh, (bool, bool)) =
+  booleanBatchCertifiedImpl(a, knownACerts, tools, op, bName, opId)
+
+## Like `booleanBatchCertified`, consuming the accumulator.
+proc booleanBatchOwnedCertified*(
+    accIn: PolyMesh,
+    knownACerts: Option[(bool, bool)],
+    tools: seq[PolyMesh],
+    op: BoolOp,
+    bName: Option[string] = none(string),
+    opId: uint32 = 0'u32,
+): (PolyMesh, (bool, bool)) =
+  booleanBatchCertified(accIn, knownACerts, tools, op, bName, opId)
+
+# ---------------------------------------------------------------------------
+# Incremental self-intersection certification
+# ---------------------------------------------------------------------------
+
+func cmpSig(a, b: Fingerprint): int =
+  # Rust compares the packed u128: high word first, then low word.
+  result = cmp(a.a, b.a)
+  if result == 0:
+    result = cmp(a.b, b.b)
+
+func binarySearchSig(sorted: seq[Fingerprint], key: Fingerprint): int =
+  var lo = 0
+  var hi = sorted.len
+  while lo < hi:
+    let mid = (lo + hi) div 2
+    let c = cmpSig(sorted[mid], key)
+    if c == 0:
+      return mid
+    elif c < 0:
+      lo = mid + 1
+    else:
+      hi = mid
+  -1
+
+## Prove `res` free of self-intersections incrementally from operand `prev`.
+##
+## Sound because every face of `res` whose exact geometry also occurs in
+## certified `prev` was already checked against every other such face; only
+## pairs involving a new face can intersect, and those are all tested here with
+## the same frame, tolerances and pair predicate as `checkSelfIntersections`.
+proc certifyFromOperand*(
+    prev: PolyMesh, prevCertified: bool, res: PolyMesh, prov: Provenance,
+): SiVerdict =
+  if res.faces.len < 2:
+    return svUnknown
+  # A small result is cheaper to prove from scratch.
+  let proveSmall = proc(m: PolyMesh): SiVerdict =
+    if m.faces.len > SiCertifySmallFaces:
+      return svUnknown
+    case selfIntersectionPass(m, none(array[3, Vec3]), OverlapWorldBudget)[0]
+    of ocClear: svClear
+    of ocOverlap: svOverlap
+    of ocUnverified: svUnknown
+  let prevOk = prevCertified or
+    (prev.faces.len <= SiCertifySmallFaces and
+      selfIntersectionPass(prev, none(array[3, Vec3]), OverlapWorldBudget)[0] == ocClear)
+  if not prevOk:
+    return proveSmall(res)
+
+  # Faces of `res` past the verbatim prefix are old iff their exact geometry is
+  # one of the candidate faces of `prev`.
+  let prefix = min(prov.keptPrefix, res.faces.len)
+  var old: seq[Fingerprint] = @[]
+  if prov.oldSigs.isSome:
+    old = prov.oldSigs.get
+  elif prefix > 0:
+    for fi in prov.rebuiltFrom:
+      old.add(faceGeomSignature(prev, fi))
+  else:
+    for fi in 0..<prev.faces.len:
+      old.add(faceGeomSignature(prev, fi))
+  old.sort(cmpSig)
+  var isNewTail = newSeq[bool](res.faces.len - prefix)
+  var nNew = 0
+  for off in 0..<isNewTail.len:
+    let fi = prefix + off
+    let sig = faceGeomSignature(res, fi)
+    if binarySearchSig(old, sig) == -1:
+      isNewTail[off] = true
+      inc nNew
+  if nNew == 0:
+    return svClear
+
+  # Same unit-extent frame as selfIntersectionPass(res, None, ..).
+  let bb = res.aabb()
+  if not bb.isValid:
+    return svUnknown
+  let extent = fmax(fmax(bb.size.x, bb.size.y), bb.size.z)
+  if not extent.isFinite or extent <= 0.0:
+    return svUnknown
+  let center = (bb.min + bb.max) * 0.5
+  let shift =
+    if fmax(fmax(abs(center.x), abs(center.y)), abs(center.z)) > 2.0 * extent: center
+    else: Vec3Zero
+  let invScale = 1.0 / extent
+  let xf = proc(p: Vec3): Vec3 = (p - shift) * invScale
+
+  # BVH over the new triangles only; old faces are pre-filtered in world space
+  # against the new-triangle root box before any transform or BVH descent.
+  var tris: seq[Tri] = @[]
+  var triV: seq[array[3, int]] = @[]
+  for off, newFlag in isNewTail:
+    if not newFlag:
+      continue
+    let fi = prefix + off
+    let fv = res.faces[fi].verts
+    if fv.len == 3:
+      let (a, b, c) = (fv[0], fv[1], fv[2])
+      if a != b and b != c and c != a:
+        let t = fromVertsRel(xf(res.verts[a]), xf(res.verts[b]), xf(res.verts[c]))
+        if t.isSome:
+          tris.add(t.get)
+          triV.add([a, b, c])
+    else:
+      for t in res.triangulateFace(fi):
+        let (a, b, c) = (t[0], t[1], t[2])
+        if a == b or b == c or c == a:
+          continue
+        let tri = fromVertsRel(xf(res.verts[a]), xf(res.verts[b]), xf(res.verts[c]))
+        if tri.isSome:
+          tris.add(tri.get)
+          triV.add([a, b, c])
+  if tris.len == 0:
+    return svClear
+  let bvh = build(tris)
+  var hits: seq[uint32] = @[]
+  var work: uint64 = 0
+  for i in 0..<tris.len:
+    bvh.queryAabb(tris[i].aabb, SiAabbEps, hits)
+    satAdd(work, uint64(hits.len + 1))
+    if work > SelfIntersectionBudget:
+      return svUnknown
+    for jU32 in hits:
+      let j = int(jU32)
+      if j > i and siPairOverlaps(triV[i], tris[i], triV[j], tris[j]):
+        return svOverlap
+
+  # World-space prefilter box of the BVH root padded by SiAabbEps.
+  let wPad = splat((SiAabbEps + 1e-12) * extent)
+  let wRoot = Aabb(
+    min: bvh.rootAabb.min * extent + shift - wPad,
+    max: bvh.rootAabb.max * extent + shift + wPad,
+  )
+
+  for fi in 0..<res.faces.len:
+    if fi >= prefix and isNewTail[fi - prefix]:
+      continue
+    let fv = res.faces[fi].verts
+    if fv.len == 3:
+      let (a, b, c) = (fv[0], fv[1], fv[2])
+      let (pa, pb, pc) = (res.verts[a], res.verts[b], res.verts[c])
+      let fminX = fmin(fmin(pa.x, pb.x), pc.x)
+      let fmaxX = fmax(fmax(pa.x, pb.x), pc.x)
+      if fmaxX < wRoot.min.x or fminX > wRoot.max.x:
+        continue
+      let fminY = fmin(fmin(pa.y, pb.y), pc.y)
+      let fmaxY = fmax(fmax(pa.y, pb.y), pc.y)
+      if fmaxY < wRoot.min.y or fminY > wRoot.max.y:
+        continue
+      let fminZ = fmin(fmin(pa.z, pb.z), pc.z)
+      let fmaxZ = fmax(fmax(pa.z, pb.z), pc.z)
+      if fmaxZ < wRoot.min.z or fminZ > wRoot.max.z or a == b or b == c or c == a:
+        continue
+      let (xa, xb, xc) = (xf(pa), xf(pb), xf(pc))
+      let fbb = Aabb(min: xa.min(xb).min(xc), max: xa.max(xb).max(xc))
+      bvh.queryAabb(fbb, SiAabbEps, hits)
+      if hits.len == 0:
+        continue
+      satAdd(work, uint64(hits.len + 1))
+      if work > SelfIntersectionBudget:
+        return svUnknown
+      let t = fromVertsRel(xa, xb, xc)
+      if t.isNone:
+        continue
+      for jU32 in hits:
+        let j = int(jU32)
+        if siPairOverlaps([a, b, c], t.get, triV[j], tris[j]):
+          return svOverlap
+      continue
+    var fbW = emptyAabb()
+    for vi in fv:
+      fbW.includePoint(res.verts[vi])
+    if not fbW.overlaps(wRoot, 0.0):
+      continue
+    let fbb = Aabb(min: xf(fbW.min), max: xf(fbW.max))
+    bvh.queryAabb(fbb, SiAabbEps, hits)
+    if hits.len == 0:
+      continue
+    for t in res.triangulateFace(fi):
+      let (a, b, c) = (t[0], t[1], t[2])
+      if a == b or b == c or c == a:
+        continue
+      let tri = fromVertsRel(xf(res.verts[a]), xf(res.verts[b]), xf(res.verts[c]))
+      if tri.isNone:
+        continue
+      bvh.queryAabb(tri.get.aabb, SiAabbEps, hits)
+      satAdd(work, uint64(hits.len + 1))
+      if work > SelfIntersectionBudget:
+        return svUnknown
+      for jU32 in hits:
+        let j = int(jU32)
+        if siPairOverlaps([a, b, c], tri.get, triV[j], tris[j]):
+          return svOverlap
+  svClear

@@ -1,5 +1,5 @@
 import std/[algorithm, math, options, unittest]
-import builderbadger/core/[analytic, boolean, cdt, invariants, mesh, primitives, vecmath]
+import builderbadger/core/[analytic, boolean, bvh4, cdt, invariants, mesh, primitives, vecmath]
 
 proc trisOf(m: PolyMesh): seq[Tri] =
   for fi in 0..<m.faces.len:
