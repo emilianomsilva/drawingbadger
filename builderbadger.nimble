@@ -14,3 +14,6 @@ task smoke, "Run the fast aggregate test suite":
 
 task parity, "Run the differential parity harness against the Rust reference":
   exec "nim c -r --outdir:build tools/parity.nim"
+
+task release, "Build optimized release binaries into build/release/":
+  exec "bash scripts/build_release.sh"

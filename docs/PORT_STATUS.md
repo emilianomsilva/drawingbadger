@@ -62,6 +62,30 @@ Verified with the test suites listed at the bottom.
    render size cannot represent them); the u64 parsers accept the full
    range elsewhere.
 
+## Binary size and runtime (measured)
+
+Release builds (`nimble release`, `-d:release --opt:speed`, stripped)
+vs the Rust `--release` binaries, same workloads on both:
+
+| Binary | Nim release | Rust release |
+|---|---|---|
+| `sculta` | 3,334,584 B | 3,564,328 B |
+| `sculta-mcp` | 3,395,960 B | ~3.5 MB |
+| `sculta-print` | 3,740,600 B | ~4.0 MB |
+| `sculta-server` | 3,260,632 B | — |
+
+| Workload (scene2 visual test) | Nim release | Rust |
+|---|---|---|
+| `--version` | 2 ms / 6.0 MB | 2 ms / 6.0 MB |
+| `eval --scene` | 27 ms / 6.0 MB | 9 ms / 6.0 MB |
+| `eval --render` 900×900 | 139 ms / 11.8 MB | 31 ms / 11.5 MB |
+
+Rendered PNGs are byte-identical between the two (same md5). Residual
+CPU gap (~3–4.5×) is the scalar `simd.rs` port plus allocation/refcount
+patterns; memory use is on par. `RELEASE_LTO=1 bash
+scripts/build_release.sh` (clang LTO) narrows render to ~86 ms.
+Development/test builds keep Nim's debug profile on purpose.
+
 ## Verification
 
 - `nimble test` runs every `tests/t*.nim` file as its own binary:
