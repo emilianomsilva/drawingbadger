@@ -22,6 +22,16 @@ func dsuUnion*(parent: var seq[uint32], a, b: uint32) =
   if ra != rb:
     parent[int(rb)] = ra
 
+## Strict `true` iff half-edge `a` sorts before `b` by (v, face, dir) — the
+## per-bucket key used when grouping half-edges by their min endpoint.
+func halfEdgeBefore(a, b: (uint32, uint32, uint32, int8)): bool =
+  if a[1] != b[1]:
+    a[1] < b[1]
+  elif a[2] != b[2]:
+    a[2] < b[2]
+  else:
+    a[3] < b[3]
+
 func isSignPositive(x: float): bool =
   (cast[uint64](x) and (1'u64 shl 63)) == 0
 
@@ -212,7 +222,19 @@ proc computeImpl(mesh: PolyMesh, certified: bool): Option[MeshInvariants] =
       for k in 0..<verts:
         let lo = int(start[k])
         let hi = int(start[k + 1])
-        if hi - lo > 1:
+        let bucketLen = hi - lo
+        if bucketLen > 1 and bucketLen <= 24:
+          # Tiny buckets dominate (avg ~4): inline insertion sort on the same
+          # (v, face, dir) key avoids a stdlib sort call + comparator closure
+          # per vertex. Produces the identical ordering for these buckets.
+          for i in lo + 1..<hi:
+            let key = grouped[i]
+            var j = i - 1
+            while j >= lo and halfEdgeBefore(key, grouped[j]):
+              grouped[j + 1] = grouped[j]
+              dec j
+            grouped[j + 1] = key
+        elif bucketLen > 1:
           sort(grouped.toOpenArray(lo, hi - 1), proc(a, b: (uint32, uint32, uint32, int8)): int =
             result = cmp(a[1], b[1])
             if result == 0:
