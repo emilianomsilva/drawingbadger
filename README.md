@@ -10,7 +10,7 @@ Licensed under GPL-3.0-or-later, like the original.
 ## Status
 
 All eight Rust crates are ported to Nim and covered by tests (74 test
-files, 1,096 checks via `nimble test`). The differential parity harness
+files, 1,098 checks via `nimble test`). The differential parity harness
 passes 31/31 fixtures against the Rust reference binary. The
 `drawingbadger-wasm` artifact builds to `build/drawingbadger.wasm` via
 `scripts/build_wasm.sh` (clang + wasm-ld + wasi-libc) and passes the

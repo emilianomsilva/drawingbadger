@@ -105,11 +105,11 @@ See the README "Assembly" section and
    `--backend:js`); the C-ABI build is the supported route.
 2. Owned boolean splice is perf-only slower (see module notes).
 3. `makeGear` lives in `core/curves.nim` rather than `primitives.nim`
-   (dependency cycle; cosmetic).
-4. cad CLI `--size` values above `i64::MAX` are usage errors (a Nim `int`
-   render size cannot represent them); the u64 parsers accept the full
-   range elsewhere.
-5. Legacy-compatibility spellings are kept in code on purpose: pre-rename
+   (dependency cycle; cosmetic). Moving it means relocating
+   `makeExtrude2dWithHoles` and its ear-clipping helpers too (~200
+   lines) — evaluated 2026-12-14 and deferred as churn without
+   functional gain.
+4. Legacy-compatibility spellings are kept in code on purpose: pre-rename
    GLB generator/yup detection (`core/importers.nim`), acceptance of the
    legacy `.sculta` script extension alongside `.dbadger`
    (`cad/loader.nim`, `print/lib.nim`), the Rust-generated STEP fixtures
@@ -119,39 +119,50 @@ See the README "Assembly" section and
 
 ## Binary size and runtime (measured)
 
-Release builds (`nimble release`, `-d:release --opt:speed`, stripped)
-vs the Rust `--release` binaries, same workloads on both:
+Release builds (`nimble release`: `-d:release --opt:speed`, bounds and
+overflow checks off, clang LTO by default, stripped) vs the locally
+built Rust oracle binaries. Sizes from `stat` on 2026-12-14:
 
-| Binary | Nim release | Rust release |
+| Binary | Nim release | Rust oracle |
 |---|---|---|
-| `drawingbadger` | 3,338,680 B | 3,564,328 B |
-| `drawingbadger-mcp` | 3,395,960 B | ~3.5 MB |
-| `drawingbadger-print` | 3,740,600 B | ~4.0 MB |
-| `drawingbadger-server` | 3,260,632 B | — |
+| `drawingbadger` | 3,518,376 B | 3,334,584 B |
+| `drawingbadger-mcp` | 3,522,368 B | 3,395,960 B |
+| `drawingbadger-print` | 3,760,376 B | 3,740,600 B |
+| `drawingbadger-server` | 3,362,544 B | 3,260,632 B |
+| `drawingbadger-cad` | 3,670,384 B | — |
 
-| Workload (scene2 visual test) | Nim release | Rust |
+Timings (`python3 tools/bench.py <binary> 5`, medians, i7-4500U,
+2026-12-14). The residence workloads use `bim(...)` ops the older
+oracle build predates, so only the kernel rows have a Rust column:
+
+| Workload | Nim release | Rust |
 |---|---|---|
-| `--version` | 2 ms / 6.0 MB | 2 ms / 6.0 MB |
-| `eval --scene` | 27 ms / 6.0 MB | 9 ms / 6.0 MB |
-| `eval --render` 900×900 | 139 ms / 11.8 MB | 31 ms / 11.5 MB |
+| `--version` | 1 ms | 1 ms |
+| residence `eval --scene` GLB | 5 ms | — |
+| residence `eval --render` 900×900 iso | 24 ms | — |
+| kernel boolean chain `eval` | 82 ms | 125 ms |
+| kernel `eval --render` 900×900 iso | 120 ms | 208 ms |
 
-Rendered PNGs are byte-identical between the two (same md5); GLB/STEP
-exports differ only in brand strings (generator / FILE_NAME). Residual
-CPU gap (~3–4.5×) is the scalar `simd.rs` port plus allocation/refcount
-patterns; memory use is on par. `RELEASE_LTO=1 bash
-scripts/build_release.sh` (clang LTO) narrows render to ~86 ms.
+Rendered PNGs are byte-identical between the two (same md5:
+kernel-render `9d412a58…`, residence-render `f5c9aa50…`); GLB/STEP
+exports differ only in brand strings (generator / FILE_NAME). With
+the pre-LTO flags (`-d:release --opt:speed` only) the same workloads
+measured residence-render 56 ms and kernel-eval 132 ms (≈ the Rust
+oracle), so the release-flag change — not kernel rewrites — accounts
+for the current lead. `-march=x86-64-v3` measured no further gain.
 Development/test builds keep Nim's debug profile on purpose.
 
 ## Verification
 
 - `nimble test` runs every `tests/t*.nim` file as its own binary:
-  **74 files, 1,096 checks, all passing** — core 418 (incl. legacy
+  **74 files, 1,098 checks, all passing** — core 419 (incl. legacy
   suites and the new `tcore_assembly`), lang 147 (incl.
   `tlang_solve_fuse`), cli 82, mcp 83, server 45 (all include the new
   assembly-flag checks), strict 2 (the new `tstrict_warnings` warning
-  gate), wasm 40 (solve/fuse over native and C-ABI pointers); cad 168,
-  bim 33 and print 78 unchanged.
-- `nimble smoke` runs the fast aggregate suite (`tests/all_tests.nim`).
+  gate), wasm 40 (solve/fuse over native and C-ABI pointers), cad 169,
+  bim 33 and print 78.
+- `nimble smoke` runs the aggregate suite (`tests/all_tests.nim`, 17
+  suites / 308 checks).
 - `nimble parity` runs the differential harness against the Rust
   reference: **31/31 fixtures pass**, with and without `--ignore-text`.
 - Differential probes vs locally built Rust binaries: boolean/batch/
