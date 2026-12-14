@@ -28,9 +28,10 @@
 ## any other `drawingbadger_*` function. Session ids are never reused until the
 ## `u32` counter wraps (then `insert` overwrites, as in Rust).
 
-import std/[algorithm, json, options, strutils, tables, times]
+import std/[algorithm, json, math, options, strutils, tables, times]
 
-import ../core/[errors, features, instancing, invariants, mesh, render, spatial, units]
+import ../core/[assembly, errors, features, instancing, invariants, mesh,
+  render, spatial, units, vecmath]
 import ../core/scene as coreScene
 import ../lang/[pipe, scene, specs]
 import ../mcp/jsoncodec
@@ -307,7 +308,7 @@ proc drawingbadgerSpec*(dialect: uint32, gbnf: uint32): uint32 =
   setOkStr(text)
 
 ## Return the progressive on-demand domain spec for `topic`
-## (`deform|curves|uv|remesh|scene|bim`, plus the port's `normals` alias).
+## (`deform|curves|uv|remesh|scene|bim|assembly`, plus the port's `normals` alias).
 proc drawingbadgerSpecTopic*(topic: string): uint32 =
   try:
     setOkStr(specTopic(topic))
@@ -407,6 +408,49 @@ proc drawingbadgerSessionEvalWithUnit*(
 proc drawingbadgerSessionEval*(
     id: uint32, code: string, dialect: uint32, strict: uint32): uint32 =
   drawingbadgerSessionEvalWithUnit(id, code, dialect, strict, none(string))
+
+## Resolve collisions in the session (translation-only). `pinnedJson` is
+## a JSON array of part/instance names (empty/null means none). The
+## result is the solver report; the scene keeps the applied moves.
+proc drawingbadgerSessionSolve*(id: uint32, pinnedJson: string,
+    clearance: float64, seat: uint32): uint32 =
+  var pinned: seq[string] = @[]
+  let trimmed = pinnedJson.strip()
+  if trimmed.len > 0:
+    try:
+      let node = parseJson(trimmed)
+      if node.kind != JArray:
+        return setErr("invalid pinned list: expected a JSON array of strings")
+      for item in node.elems:
+        if item.kind != JString:
+          return setErr("invalid pinned list: expected a JSON array of strings")
+        pinned.add item.getStr()
+    except CatchableError as e:
+      return setErr("invalid pinned list: " & e.msg)
+  if not clearance.isFinite or clearance < 0.0:
+    return setErr("solve clearance must be a non-negative number")
+  let w = getSession(id)
+  if w.isNone:
+    return invalidSession(id)
+  var opts = defaultSolveOptions()
+  opts.pinned = pinned
+  opts.clearance = clearance
+  opts.seatGaps = seat != 0'u32
+  try:
+    setOkStr(summary(w.get.scene.solveSceneCollisions(opts)))
+  except CatchableError as e:
+    setErr(e.msg)
+
+## Fuse touching/interpenetrating parts and instances in the session.
+## The result is the fuse report; the scene keeps the merged parts.
+proc drawingbadgerSessionFuse*(id: uint32): uint32 =
+  let w = getSession(id)
+  if w.isNone:
+    return invalidSession(id)
+  try:
+    setOkStr(summary(w.get.scene.fuseSceneParts(@[], defaultFuseOptions())))
+  except CatchableError as e:
+    setErr(e.msg)
 
 # ---------------------------------------------------------------------------
 # Inspection (Rust `drawingbadger_session_inspect/inspect_part/sync_status/lint`)

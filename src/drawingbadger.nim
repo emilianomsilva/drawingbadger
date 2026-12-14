@@ -6,8 +6,9 @@
 
 import std/[algorithm, json, options, os, strutils, unicode]
 
-import builderbadger/cli/[argv, engine, exporting, format, help, inspect, ioerr, lint, render]
-import builderbadger/core/[errors, invariants]
+import builderbadger/cli/[argv, engine, exporting, format, help, inspect, ioerr,
+  lint, render]
+import builderbadger/core/[assembly, errors, invariants]
 import builderbadger/lang/[scene, specs]
 
 ## Version reported by the CLI (tracks the reference crate version).
@@ -137,6 +138,29 @@ proc runInspect(args: seq[string]) =
       errLine(normalizeGotFloats(e.msg))
     quit(1)
 
+## Apply `--fix-collisions` to the live evaluated scene (parts + instances)
+## and return the solver report. Going through `solveSceneCollisions` keeps
+## CLI behaviour identical to MCP/server; `resyncOutcome` re-derives the
+## outcome and re-observes so text/JSON describe the fixed scene.
+proc applyCliSolve(outcome: var EvalOutcome, opts: CommonOptions): SolveReport =
+  var sopts = defaultSolveOptions()
+  sopts.pinned = opts.pinned
+  sopts.clearance = opts.solveClearance
+  sopts.seatGaps = opts.seatGaps
+  sopts.contactTolerance = opts.contactTolerance
+  result = outcome.scene.solveSceneCollisions(sopts)
+  resyncOutcome(outcome)
+
+## Apply export-time `--fuse-touching` to the evaluated parts and placed
+## instances through the same `fuseSceneParts` used by the in-script
+## `fuse()` op: compatibility keys come from BIM attrs + group, instances
+## only fuse with their own set, and merged components become normal parts.
+proc applyCliFuse(outcome: var EvalOutcome, opts: CommonOptions): FuseReport =
+  var fopts = defaultFuseOptions()
+  fopts.contactTolerance = opts.contactTolerance
+  result = outcome.scene.fuseSceneParts(@[], fopts)
+  resyncOutcome(outcome)
+
 proc runEval(args: seq[string], command: Command) =
   var opts: CommonOptions
   try:
@@ -201,8 +225,36 @@ proc runEval(args: seq[string], command: Command) =
     failJsonOrText(asJson, e.msg)
     quit(1)
 
-  let obs = outcome.observation
-  let totalObjs = outcome.objectCount
+  var obs = outcome.observation
+  var totalObjs = outcome.objectCount
+  var solveReport: Option[SolveReport] = none(SolveReport)
+  var fuseReport: Option[FuseReport] = none(FuseReport)
+  if opts.fixCollisions or opts.seatGaps:
+    try:
+      solveReport = some(applyCliSolve(outcome, opts))
+    except DrawingbadgerError as e:
+      failJsonOrText(asJson, e.msg)
+      quit(1)
+    if not asJson:
+      noteLine(summary(solveReport.get))
+  if opts.fuseTouching:
+    let outExt = if opts.outPath.isSome:
+      splitFile(opts.outPath.get).ext.toLowerAscii() else: ""
+    if outExt == ".ifc":
+      if not asJson:
+        noteLine("NOTE: --fuse-touching skipped for .ifc export " &
+          "(IFC keeps one element per part)")
+    else:
+      try:
+        fuseReport = some(applyCliFuse(outcome, opts))
+      except DrawingbadgerError as e:
+        failJsonOrText(asJson, e.msg)
+        quit(1)
+      if not asJson:
+        noteLine(summary(fuseReport.get))
+  # Fixes mutate the live scene; re-read the observation/counts they changed.
+  obs = outcome.observation
+  totalObjs = outcome.objectCount
   # --scene renders/draws/exports include placed instances as well.
   let sceneParts =
     if opts.exportScene: sceneMeshTable(outcome.parts, outcome.instances)
@@ -306,13 +358,24 @@ proc runEval(args: seq[string], command: Command) =
   if command == cmdLint:
     let rep = lintReport.get
     if asJson:
-      discard writeStdoutLine($lintJson(rep))
+      var node = lintJson(rep)
+      if solveReport.isSome:
+        node["solve"] = solveReportJson(solveReport.get)
+      if fuseReport.isSome:
+        node["fuse"] = fuseReportJson(fuseReport.get)
+      discard writeStdoutLine($node)
     else:
       discard writeStdoutLine(fullText(rep))
   elif asJson:
     var node = obs.toJson()
+    if solveReport.isSome:
+      node["solve"] = solveReportJson(solveReport.get)
+    if fuseReport.isSome:
+      node["fuse"] = fuseReportJson(fuseReport.get)
     if lintReport.isSome:
       node["lint"] = lintJson(lintReport.get)
+      node = sortedJson(node)
+    elif solveReport.isSome or fuseReport.isSome:
       node = sortedJson(node)
     normalizeObservationJson(node)
     discard writeStdoutLine($node)

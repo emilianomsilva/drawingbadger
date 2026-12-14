@@ -92,6 +92,31 @@ suite "parseCommon":
     check o.renderView == "iso"
     check o.inFile == some("x.dbadger")
 
+  test "assembly fix flags":
+    let o = parseCommon(
+      @["lint", "--fix-collisions", "--seat-gaps", "--fuse-touching",
+        "--pinned", "a,b", "--pinned", "c", "--solve-clearance", "0.25"],
+      cmdLint,
+    )
+    check o.fixCollisions
+    check o.seatGaps
+    check o.fuseTouching
+    check o.pinned == @["a", "b", "c"]
+    check o.solveClearance == 0.25
+    let plain = parseCommon(@["eval"], cmdEval)
+    check not plain.fixCollisions
+    check not plain.fuseTouching
+    check plain.pinned.len == 0
+    check plain.solveClearance == 0.0
+    check parseCommon(
+      @["eval", "--solve-clearance", "0.0"], cmdEval).solveClearance == 0.0
+    check parseErrorMsg(@["eval", "--pinned"]) ==
+      "--pinned requires a comma-separated part list"
+    check parseErrorMsg(@["eval", "--solve-clearance"]) ==
+      "--solve-clearance requires a length in model units"
+    check parseErrorMsg(@["eval", "--solve-clearance", "-1"]) ==
+      "--solve-clearance must be a non-negative finite length (got '-1')"
+
   test "out routes by command":
     check parseCommon(@["render", "--out", "p.png"], cmdRender).renderPath == some("p.png")
     check parseCommon(@["draw", "--out", "d.svg"], cmdDraw).drawPath == some("d.svg")
@@ -222,7 +247,7 @@ suite "parseSpec":
       discard parseSpec(@["spec", "--topic"])
       check false
     except CliError as e:
-      check e.msg == "--topic requires value (deform|curves|uv|remesh|scene|bim)"
+      check e.msg == "--topic requires value (deform|curves|uv|remesh|scene|bim|assembly)"
     try:
       discard parseSpec(@["spec", "--bogus"])
       check false

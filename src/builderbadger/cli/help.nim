@@ -8,7 +8,7 @@ drawingbadger lint [--unit UNIT] [--profile general|mechanical|print] [--strict|
 drawingbadger render [--scene] [--no-fs] [--allow-import-dir DIR] [--size 512] [--view quad|front|back|right|left|top|iso] --out preview.png [file|-]
 drawingbadger draw [--scene] [--no-fs] [--allow-import-dir DIR] --out blueprint.svg [file|-]
 drawingbadger inspect [--unit m|cm|mm|um|in|ft] [--yup|--no-yup] [--json] <file.(glb|obj|stl)>
-drawingbadger spec [--dialect pipe|compact] [--topic deform|curves|uv|remesh|scene|bim] [--gbnf]
+drawingbadger spec [--dialect pipe|compact] [--topic deform|curves|uv|remesh|scene|bim|assembly] [--gbnf]
 drawingbadger version | --version | -V
 drawingbadger --help
 
@@ -27,13 +27,18 @@ and ortho_height or fov_y_degrees)
 --critique            Run deterministic craftsmanship lint & assembly contact checks
 --contact-tolerance L Absolute NEAR_GAP window in model units (default: 5e-4 * scene diagonal)
 --report-disjoint     Also list DISJOINT pairs in the contact graph
+--fix-collisions      Translate parts/instances apart until no pair interpenetrates (report in --json under "solve")
+--seat-gaps           With --fix-collisions, also seat NEAR_GAP pairs flush
+--fuse-touching       Boolean-union touching/interpenetrating parts before export/render (skipped for .ifc; report under "fuse")
+--pinned a,b          Parts the collision solver must never move (comma-separated, repeatable)
+--solve-clearance L   Extra gap added along the separation direction
 --json                Emit machine-readable JSON observation to stdout
 --pivot MODE          glTF node origin for every part: origin|center|base (default: origin)
 --smooth DEG          Default auto-smooth angle for parts that never call smooth()/flat() (0 = flat)
 
 EXAMPLES:
 drawingbadger eval --scene --out scene.glb --render preview.png scene.dbadger
-drawingbadger spec --topic deform     # also: curves, uv, remesh, scene, bim
+drawingbadger spec --topic deform     # also: curves, uv, remesh, scene, bim, assembly
 
 EXIT CODES:
 0  Success

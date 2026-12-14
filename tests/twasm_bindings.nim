@@ -235,3 +235,27 @@ suite "wasm C-ABI host flow":
     check not isErrC()
     check parseJson(readResultStr())["part"].getStr() == "b"
     drawingbadgerSessionFreeC(id)
+
+  test "assembly solve/fuse over pointers":
+    let id = drawingbadgerSessionNewC()
+    var code = "a = box(1,1,1)\nb = box(1,1,1) | translate(0.5,0,0)"
+    discard drawingbadgerSessionEvalC(
+      id, hostPtr(code), csize_t(code.len), 0'u32, 0'u32)
+    check not isErrC()
+    var pinned = "[\"a\"]"
+    discard drawingbadgerSessionSolveC(
+      id, hostPtr(pinned), csize_t(pinned.len), 0.0, 0'u32)
+    check not isErrC()
+    check readResultStr().contains("solve: converged=true")
+    check readResultStr().contains("move b")
+    drawingbadgerSessionFreeC(id)
+
+    let fuseId = drawingbadgerSessionNewC()
+    var code2 = "c = box(1,1,1)\nd = box(1,1,1) | translate(1,0,0)"
+    discard drawingbadgerSessionEvalC(
+      fuseId, hostPtr(code2), csize_t(code2.len), 0'u32, 0'u32)
+    check not isErrC()
+    discard drawingbadgerSessionFuseC(fuseId)
+    check not isErrC()
+    check readResultStr().contains("fuse: components=1")
+    drawingbadgerSessionFreeC(fuseId)

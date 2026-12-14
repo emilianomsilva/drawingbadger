@@ -1,6 +1,6 @@
-import std/[json, options, os, strutils, tables, unittest]
+import std/[json, math, options, os, strutils, tables, unittest]
 
-import builderbadger/core/mesh
+import builderbadger/core/[mesh, vecmath]
 import builderbadger/mcp/[framing, journal, jsoncodec, server, session]
 
 proc tempDir(): string =
@@ -658,6 +658,37 @@ suite "MCP serve loop":
     let tooBig = collect("{\"id\":\"\xf4\x90\x80\x80\",\"method\":\"ping\"}\n" &
       """{"jsonrpc":"2.0","id":2,"method":"ping"}""" & "\n")
     check tooBig.len == 0
+
+  test "eval assembly fix params":
+    var st = newServerState()
+    let resp = call(st, 1, "eval", %*{
+      "code": "a = box(1,1,1)\nb = box(1,1,1) | translate(0.5, 0, 0)\n",
+      "fix_collisions": true,
+      "pinned": ["a"],
+    })
+    check not isToolError(resp)
+    check "solve: converged=true" in toolText(resp)
+    check abs(st.session.scene.parts["b"].mesh.aabb().center().x - 1.0) < 1e-5
+    let resp2 = call(st, 2, "eval", %*{
+      "code": "c = box(1,1,1) | translate(1, 0, 0)\n",
+      "fuse_touching": true,
+    })
+    check not isToolError(resp2)
+    check "fuse: components=1" in toolText(resp2)
+    let badClearance = call(st, 3, "eval", %*{
+      "code": "d = box(1,1,1)\n",
+      "fix_collisions": true,
+      "solve_clearance": -1.0,
+    })
+    check isToolError(badClearance)
+    check "solve_clearance must be a non-negative number" in toolText(badClearance)
+    let badPin = call(st, 4, "eval", %*{
+      "code": "e = box(1,1,1)\n",
+      "fix_collisions": true,
+      "pinned": ["nope"],
+    })
+    check isToolError(badPin)
+    check "unknown part 'nope'" in toolText(badPin)
 
   test "a broken writer stops the loop":
     var st = newServerState()

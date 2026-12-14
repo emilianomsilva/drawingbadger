@@ -960,7 +960,7 @@ suite "specs":
     except DrawingbadgerError as e:
       raised = true
       check e.msg ==
-        "unknown spec topic 'bogus' (valid: deform, curves, uv, remesh, scene, bim)"
+        "unknown spec topic 'bogus' (valid: deform, curves, uv, remesh, scene, bim, assembly)"
     check raised
 
   test "usage hints":

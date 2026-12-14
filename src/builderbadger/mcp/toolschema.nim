@@ -7,7 +7,7 @@ import std/json
 import ../lang/specs
 
 const EvalViews* = ["quad", "front", "back", "right", "left", "top", "iso"]
-const InspectTopics* = ["deform", "curves", "uv", "normals", "remesh", "scene", "bim"]
+const InspectTopics* = ["deform", "curves", "uv", "normals", "remesh", "scene", "bim", "assembly"]
 
 ## The `eval` tool: run Drawingbadger-Pipe transactionally, optionally export in the
 ## same turn.
@@ -21,6 +21,11 @@ proc evalToolSchema(): JsonNode =
       "properties": {
         "code": {"type": "string"},
         "strict": {"type": "boolean"},
+        "fix_collisions": {"type": "boolean", "description": "After eval, translate parts apart until no pair interpenetrates (report appended)."},
+        "seat_gaps": {"type": "boolean", "description": "With fix_collisions, also seat NEAR_GAP pairs flush."},
+        "fuse_touching": {"type": "boolean", "description": "After eval, boolean-union touching/interpenetrating parts with equal bim attrs/group (skipped for .ifc out paths)."},
+        "pinned": {"type": "array", "items": {"type": "string"}, "description": "Parts the collision solver must never move."},
+        "solve_clearance": {"type": "number", "description": "Extra gap added along the separation direction."},
         "out": {
           "type": "array",
           "items": {"type": "string"},

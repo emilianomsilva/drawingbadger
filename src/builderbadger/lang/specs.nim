@@ -81,7 +81,7 @@ Ops (| or op(m,...); add/cut take at=):
 add(b,at=) cut(b,at=) intersect(b) mirror(x|y|z) array(n,step) radial(n,r=,axis=z) shell(t,open_top=true) subsurf(levels=1,crease=false)
 bevel(edges,w,segs=1) [vertical|top_rim|bottom_rim|outer_rim|sharp|all] extrude(faces,d) inset(faces,amt,depth=0) [top|bottom|sides|all]
 move(x,y,z) rot(rx,ry,rz) scale(sx,sy,sz) align(x|y|z,min|center|max,val) on(base) align_z0(z)
-mat(name,color=(r,g,b[,a]),metallic=0,roughness=0.5,alpha=1,emissive=(r,g,b),transmission=0,double_sided=false) color(r,g,b[,a]) smooth(angle=35) flat() group(path) inst(p,at=,rot=,group=) units("mm") [m|cm|mm|um|in|ft] clearance(a,b) section(part,z) features(part)
+mat(name,color=(r,g,b[,a]),metallic=0,roughness=0.5,alpha=1,emissive=(r,g,b),transmission=0,double_sided=false) color(r,g,b[,a]) smooth(angle=35) flat() group(path) inst(p,at=,rot=,group=) units("mm") [m|cm|mm|um|in|ft] clearance(a,b) section(part,z) features(part) solve(pinned=,clearance=,seat=,max_iter=,ignore_pairs=,parts=) fuse([names],name=)
 Topics (inspect): deform(solidify,deform) curves(bezier,nurbs,sweep) uv(unwrap,decimate,vcolor) remesh(remesh,bisect,load) scene(group,inst)"""
 
 ## Concise reference and EBNF for Drawingbadger-DSL (compact positional notation).
@@ -117,6 +117,8 @@ proc opUsageHint*(name: string): Option[string] =
   of "load", "import": some("load(\"path.glb|obj|stl\", yup=)")
   of "group": some("group(\"parent/child\") or group(\"parent/child\", [\"a\", \"b\"])")
   of "inst", "instance": some("inst(proto, at=[(x,y,z),...], rot=[(rx,ry,rz),...], scale=, group=, name=)")
+  of "solve": some("solve(pinned=[\"name\"], clearance=0.0, seat=false, max_iter=64, ignore_pairs=[[\"a\",\"b\"]], parts=[\"name\"], tolerance=)")
+  of "fuse": some("fuse([\"a\",\"b\"], name=, tolerance=, min_area=0.0)")
   else: none(string)
 
 ## Progressive on-demand domain specs (loaded only when requested).
@@ -155,6 +157,15 @@ proc specTopic*(topic: string): string =
       "- Engine-ready GLB nodes: bare `pivot(\"base\"|\"center\"|\"origin\")` sets every node's origin (geometry is stored relative to it; world placement unchanged); per part `| pivot(\"base\")` or a hinge point `| pivot((x,y,z))` (set last). A scene that uses pivots keeps one mesh per part (no deduplication).\n" &
       "- Pass `scene: true` to MCP `export` (or `--scene` in `drawingbadger eval` / `drawingbadger render` / `drawingbadger draw`) to export ALL named parts & instances together (`.glb`/`.blend` hierarchy, `.obj` `o <name>` groups, multi-`<object>` `.3mf`, multi-solid `.step`, combined `.stl`, and full-scene `.png`/`.svg` previews). Without `--scene`, only the last-modified part exports.\n" &
       "- Prefix temporary/helper meshes with `_` (e.g. `_bar = ...`) so they stay local and do not appear in `scene.parts` or `scene: true` exports; remove an existing named part or instance set with `del(\"name\")`."
+  of "assembly":
+    "Drawingbadger-Pipe // Assembly: Collision Solving & Fuse:\n" &
+      "- `solve()` — translate-only collision solver over all named parts and placed instances: intersecting pairs are separated along the minimum translation vector (split between both parts in inverse proportion to volume; `pinned=[...]` parts never move). Returns `true` iff converged; the report (moves, residual pairs) is left as a query note. Opt-in only; plain evaluation never moves parts.\n" &
+      "- `solve(clearance=0.1)` adds a 0.1 gap along the MTV direction after separation; `solve(seat=true)` also closes NEAR_GAP pairs flush; `solve(max_iter=32)`, `solve(ignore_pairs=[[\"a\",\"b\"]])`, `solve(parts=[\"a\",\"b\"])` bound or scope the run. `parts=` and `pinned=` accept part names, instance names and whole instance-set names (a set pins every instance).\n" &
+      "- `clearance(a, b)` returns the minimum distance (0 when intersecting/touching) and notes the full classification with closest points.\n" &
+      "- `fuse()` / `fuse([\"w1\", \"w2\"], name=\"wall\")` — boolean-union connected components of parts that interpenetrate or touch flush with real coplanar area (edge/corner touches excluded). Only parts with equal BIM attributes and group fuse, so walls never merge into columns; the merged part keeps the first member's name/attrs/group (`name=` renames it when exactly one component fuses). Returns the number of fused components; failures are noted per component and leave parts untouched.\n" &
+      "- CLI equivalents: `drawingbadger eval --fix-collisions [--seat-gaps] [--pinned a,b] [--solve-clearance L] [--fuse-touching]`; reports ride in `--json` under `solve`/`fuse`. `--fuse-touching` is export-time only and skipped for `.ifc`.\n" &
+      "- Instances: solve moves instances by adjusting their placement (their `at` translations, never the prototype); fuse includes placed instances, fusing each with instances of its own set and materialising any merged component as a normal part (a fused solid no longer shares the prototype).\n" &
+      "- Server `POST /v1/eval` accepts `fix_collisions`, `seat_gaps`, `fuse_touching`, `pinned`, `solve_clearance`; the wasm C ABI exports `drawingbadger_session_solve` and `drawingbadger_session_fuse`."
   of "bim":
     "Drawingbadger-Pipe // BIM Metadata (IFC Tagging):\n" &
       "- Purpose: attach generic per-part BIM attributes (IFC class, storey, material, ...) that travel with the named part and are consumed by BIM/IFC export. The language layer stores keys/values as opaque strings; unknown keys are kept verbatim for forward compatibility.\n" &
@@ -172,4 +183,4 @@ proc specTopic*(topic: string): string =
     raise newException(
       DrawingbadgerError,
       "unknown spec topic '" & topic.strip().toLowerAscii() &
-        "' (valid: deform, curves, uv, remesh, scene, bim)")
+        "' (valid: deform, curves, uv, remesh, scene, bim, assembly)")

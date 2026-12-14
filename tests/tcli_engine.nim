@@ -5,7 +5,7 @@ import std/[json, options, strutils, tables, unittest]
 import builderbadger/cli/engine
 import builderbadger/cli/exporting
 import builderbadger/lang/specs
-import builderbadger/core/[errors, mesh, units]
+import builderbadger/core/[errors, mesh, units, vecmath]
 import builderbadger/lang/scene
 
 suite "CLI engine":
@@ -71,6 +71,19 @@ suite "CLI engine":
     check res.instances[0].name == "p_0"
     check res.instances[1].name == "p_1"
     check res.objectCount == 3
+
+  test "anonymous prototype instances keep their mesh":
+    let res = evaluateScript(
+      "inst(box(1,1,1), at=[(0,0,0),(2,0,0)], name=\"tiles\")",
+      defaultEvalSettings())
+    check res.instances.len == 2
+    check res.instanceSetCount == 1
+    check res.parts.len == 0
+    check res.instances[0].name == "tiles_0"
+    check res.instances[0].protoName == "tiles"
+    check res.instances[0].mesh.aabb().size == vec3(1.0, 1.0, 1.0)
+    check res.instances[1].trs.translation == [2.0, 0.0, 0.0]
+    check res.objectCount == 2
 
   test "compact dialect":
     var settings = defaultEvalSettings()

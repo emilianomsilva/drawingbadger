@@ -55,7 +55,7 @@ suite "server routing":
     let resp = routeRequest("GET", "/spec?topic=NOPE", @[], 1)
     check resp.status == 400
     check bodyJson(resp)["error"].getStr() ==
-      "unknown spec topic 'nope' (valid: deform, curves, uv, remesh, scene, bim)"
+      "unknown spec topic 'nope' (valid: deform, curves, uv, remesh, scene, bim, assembly)"
 
   test "unknown_route_uses_full_target":
     let resp = routeRequest("DELETE", "/health?x=1", @[], 1)
@@ -81,6 +81,48 @@ suite "server eval":
     check body["warnings"].len == 0
     check body["text"].getStr().contains("- p: V=8 F=6 WT=ok")
     check body["elapsed_ms"].getFloat() >= 0.0
+
+  test "assembly_fix_and_fuse_flags":
+    let fixed = postJson("/v1/eval", %*{
+      "code": "a = box(1,1,1)\nb = box(1,1,1) | translate(0.5,0,0)\n",
+      "fix_collisions": true,
+      "pinned": ["a"],
+    })
+    check fixed.status == 200
+    let fixedBody = bodyJson(fixed)
+    check fixedBody["solve"]["converged"].getBool()
+    check fixedBody["solve"]["moves"][0]["part"].getStr() == "b"
+    check fixedBody["parts"]["b"]["bbox_min"][0].getFloat() >= 0.5 - 1e-6
+    check fixedBody["parts"]["a"]["bbox_min"][0].getFloat() == -0.5
+    check fixedBody["text"].getStr().contains("solve: converged=true")
+
+    let bad = postJson("/v1/eval", %*{
+      "code": "a = box(1,1,1)",
+      "fix_collisions": true,
+      "solve_clearance": -1.0,
+    })
+    check bad.status == 400
+    check bodyJson(bad)["error"].getStr() ==
+      "solve_clearance must be a non-negative number"
+
+    let unknown = postJson("/v1/eval", %*{
+      "code": "a = box(1,1,1)",
+      "fix_collisions": true,
+      "pinned": ["nope"],
+    })
+    check unknown.status == 422
+    check bodyJson(unknown)["error"].getStr().contains("unknown part 'nope'")
+
+    let fused = postJson("/v1/eval", %*{
+      "code": "a = box(1,1,1)\nb = box(1,1,1) | translate(1,0,0)\n",
+      "fuse_touching": true,
+    })
+    check fused.status == 200
+    let fusedBody = bodyJson(fused)
+    check fusedBody["fuse"]["components"].len == 1
+    check fusedBody["fuse"]["components"][0]["name"].getStr() == "a"
+    check fusedBody["fuse"]["components"][0]["members"].len == 2
+    check fusedBody["text"].getStr().contains("fuse: components=1")
 
   test "text_format":
     let resp = postJson("/v1/eval", %*{"code": "p = box(1,1,1)", "format": ".TEXT"})

@@ -13,8 +13,8 @@
 
 import std/[algorithm, json, math, options, strutils, tables, times]
 
-import ../core/[errors, exporters, importers, invariants, mesh, ops, render, units,
-  vecmath]
+import ../core/[assembly, errors, exporters, importers, invariants, mesh, ops,
+  render, units, vecmath]
 import ../core/scene as coreScene
 import ../lang/[pipe, scene, specs]
 import ../mcp/jsoncodec
@@ -73,6 +73,13 @@ proc f64Of(node: JsonNode): Option[float] =
 proc f64Field(req: JsonNode, key: string): Option[float] =
   let f = field(req, key)
   if f.isSome: f64Of(f.get) else: none(float)
+
+proc strListField(req: JsonNode, key: string): seq[string] =
+  let f = field(req, key)
+  if f.isSome and f.get.kind == JArray:
+    for item in f.get.elems:
+      if item.kind == JString and not jsoncodec.isBigU64(item):
+        result.add item.getStr()
 
 proc sizeOf(req: JsonNode): int =
   let v = u64Field(req, "size").get(512'u64)
@@ -207,7 +214,41 @@ proc handleEval*(body: seq[byte]): HttpResponse =
   except CatchableError as e:
     return errorResponse(422, "Unprocessable Entity", e.msg)
   let evalMs = (epochTime() - tEval) * 1000.0
-  let obs = scene.observe(evalMs, some(prevInv))
+
+  # Opt-in assembly fixes after a successful eval, matching the MCP
+  # `eval` parameters. The script stays the source of truth: moves/fuses
+  # live only in this request's scene and ride along as report lines.
+  var solveReport: Option[SolveReport]
+  var fuseReport: Option[FuseReport]
+  var assemblyLines: seq[string] = @[]
+  try:
+    if boolField(req, "fix_collisions", false) or
+        boolField(req, "seat_gaps", false):
+      var sopts = defaultSolveOptions()
+      sopts.seatGaps = boolField(req, "seat_gaps", false)
+      sopts.pinned = strListField(req, "pinned")
+      let clearance = f64Field(req, "solve_clearance").get(0.0)
+      if not clearance.isFinite or clearance < 0.0:
+        return errorResponse(400, "Bad Request",
+          "solve_clearance must be a non-negative number")
+      sopts.clearance = clearance
+      let rep = scene.solveSceneCollisions(sopts)
+      solveReport = some(rep)
+      assemblyLines.add summary(rep)
+    if boolField(req, "fuse_touching", false):
+      if format == "ifc":
+        assemblyLines.add("fuse skipped for .ifc export " &
+          "(IFC keeps one element per part)")
+      else:
+        let rep = scene.fuseSceneParts(@[], defaultFuseOptions())
+        fuseReport = some(rep)
+        assemblyLines.add summary(rep)
+  except CatchableError as e:
+    return errorResponse(422, "Unprocessable Entity", e.msg)
+
+  var obs = scene.observe(evalMs, some(prevInv))
+  for line in assemblyLines:
+    obs.text.add "\n" & line
   let ms = (epochTime() - t0) * 1000.0
 
   if format == "text":
@@ -221,14 +262,19 @@ proc handleEval*(body: seq[byte]): HttpResponse =
     var warns = newJArray()
     for w in obs.warnings:
       warns.add %w
-    var resp = jsonResponse(200, "OK", %*{
+    var payload = %*{
       "ok": obs.ok,
       "elapsed_ms": round2(ms),
       "text": obs.text,
       "parts": parts,
       "diff": obs.diff,
       "warnings": warns,
-    })
+    }
+    if solveReport.isSome:
+      payload["solve"] = solveReportJson(solveReport.get)
+    if fuseReport.isSome:
+      payload["fuse"] = fuseReportJson(fuseReport.get)
+    var resp = jsonResponse(200, "OK", payload)
     resp.headers.add ("X-Drawingbadger-Exec-Ms", execMsHeader(ms))
     return resp
 

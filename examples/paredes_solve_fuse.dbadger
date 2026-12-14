@@ -1,0 +1,27 @@
+# Assembly demo: overlapping wall/column joints (normal in masonry plans)
+# resolved two ways — fuse() merges same-material walls whose corners
+# interpenetrate; solve() nudges the corner column out of the walls
+# (different material/class, so it must stay a separate part).
+# Units: millimetres.
+units("mm")
+
+laje = box(8000, 10000, 200) | translate(0, 0, 700) | bim(ifc="IfcSlab", storey="Térreo", material="Concreto armado")
+
+parede_fundos = box(7000, 200, 2600) | translate(0, 4400, 2100) | bim(ifc="IfcWall", storey="Térreo", material="Alvenaria de vedação")
+parede_esquerda = box(200, 9000, 2600) | translate(-3400, 0, 2100) | bim(ifc="IfcWall", storey="Térreo", material="Alvenaria de vedação")
+parede_frente = box(7000, 200, 2600) | translate(0, -4400, 2100) | bim(ifc="IfcWall", storey="Térreo", material="Alvenaria de vedação")
+parede_direita = box(200, 9000, 2600) | translate(3400, 0, 2100) | bim(ifc="IfcWall", storey="Térreo", material="Alvenaria de vedação")
+
+# Corner column overlapping both walls at the corner.
+pilar_1 = box(200, 200, 2600) | translate(-3400, -4400, 2100) | bim(ifc="IfcColumn", storey="Térreo", material="Concreto armado")
+
+# 1) Move only the column out of the two walls it pierces (walls pinned,
+#    their own corner overlap ignored here — fuse() handles it below).
+solve(parts=["pilar_1", "parede_esquerda", "parede_frente"],
+      pinned=["parede_esquerda", "parede_frente"],
+      ignore_pairs=[["parede_esquerda", "parede_frente"]])
+
+# 2) Fuse the same-material walls (corner interpenetrations) into one
+#    solid. The column now touches them flush but has a different
+#    class/material, so it stays separate.
+fuse()

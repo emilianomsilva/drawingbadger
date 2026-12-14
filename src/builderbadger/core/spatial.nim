@@ -3,7 +3,7 @@
 ## Port of `drawingbadger-core/src/spatial.rs`: clearance, contact classification,
 ## horizontal sections, and relational placement.
 
-import std/[math, options, strutils]
+import std/[algorithm, math, options, strutils]
 import ./[bvh4, errors, mesh, vecmath]
 
 type
@@ -192,6 +192,32 @@ func piercingPoint(edges, face: array[3, Vec3]): Option[Vec3] =
     for k in 0..2:
       let edge = face[(k + 1) mod 3] - face[k]
       if edge.cross(p - face[k]).dot(normal) < 0.0:
+        inside = false
+        break
+    if inside:
+      return some(p)
+  none(Vec3)
+
+## Like `piercingPoint`, but only a *proper* crossing counts: the edge
+## must straddle the face plane with both endpoints strictly off it and
+## the puncture must lie strictly inside the triangle. Merely touching
+## (flush faces, shared vertices or edges) returns `none`, which is what
+## lets the assembly MTV predicate treat exact contact as separated.
+func strictPiercingPoint(edges, face: array[3, Vec3]): Option[Vec3] =
+  let normal = (face[1] - face[0]).cross(face[2] - face[0])
+  var heights: array[3, float]
+  for i in 0..2:
+    heights[i] = (edges[i] - face[0]).dot(normal)
+  for i in 0..2:
+    let j = (i + 1) mod 3
+    let (a, b) = (heights[i], heights[j])
+    if a == b or fmin(a, b) >= 0.0 or fmax(a, b) <= 0.0:
+      continue
+    let p = lerp(edges[i], edges[j], a / (a - b))
+    var inside = true
+    for k in 0..2:
+      let edge = face[(k + 1) mod 3] - face[k]
+      if edge.cross(p - face[k]).dot(normal) <= 0.0:
         inside = false
         break
     if inside:
@@ -536,6 +562,118 @@ proc hasDeepPenetration(
         return true
     false
   checkCentroids(trisA, trisB, bvhB, bbb) or checkCentroids(trisB, trisA, bvhA, bba)
+
+# --- Coplanar triangle overlap (same-orientation shared surfaces) ----------
+
+type Pt2d = array[2, float]
+
+func project2d(p: Vec3, axis: int): Pt2d =
+  ## Drop the dominant coordinate so the projection keeps the largest
+  ## possible area.
+  case axis
+  of 0: [p.y, p.z]
+  of 1: [p.x, p.z]
+  else: [p.x, p.y]
+
+func clipHalfPlane(poly: seq[Pt2d], p0, p1: Pt2d): seq[Pt2d] =
+  let ex = p1[0] - p0[0]
+  let ey = p1[1] - p0[1]
+  let inside = proc(pt: Pt2d): bool =
+    ex * (pt[1] - p0[1]) - ey * (pt[0] - p0[0]) >= 0.0
+  if poly.len == 0:
+    return poly
+  var prev = poly[^1]
+  var prevIn = inside(prev)
+  for cur in poly:
+    let curIn = inside(cur)
+    if curIn != prevIn:
+      let cPrev = ex * (prev[1] - p0[1]) - ey * (prev[0] - p0[0])
+      let cCur = ex * (cur[1] - p0[1]) - ey * (cur[0] - p0[0])
+      let t = cPrev / (cPrev - cCur)
+      result.add [prev[0] + (cur[0] - prev[0]) * t,
+        prev[1] + (cur[1] - prev[1]) * t]
+    if curIn:
+      result.add cur
+    prev = cur
+    prevIn = curIn
+
+func signedArea2d(poly: seq[Pt2d]): float =
+  for i in 0 ..< poly.len:
+    let p = poly[i]
+    let q = poly[(i + 1) mod poly.len]
+    result += p[0] * q[1] - q[0] * p[1]
+
+## Positive-area overlap of two coplanar triangles (in a shared plane
+## projected along `axis`). Used to detect a solid face lying inside
+## another solid with the same outward orientation, a degenerate overlap
+## that produces no proper edge/face crossing.
+func coplanarOverlap(t1, t2: array[3, Vec3], axis: int): bool =
+  var poly: seq[Pt2d] = @[]
+  for v in t1:
+    poly.add project2d(v, axis)
+  if signedArea2d(poly) < 0.0:
+    poly.reverse()
+  var clip: seq[Pt2d] = @[]
+  for v in t2:
+    clip.add project2d(v, axis)
+  if signedArea2d(clip) < 0.0:
+    clip.reverse()
+  for i in 0 .. 2:
+    poly = clipHalfPlane(poly, clip[i], clip[(i + 1) mod 3])
+    if poly.len < 3:
+      return false
+  # Reject the zero-area polygon a touching (collinear) pair produces;
+  # `1e-15` is the double-precision noise floor, so any real sliver
+  # overlap down to a few ulps still counts.
+  let area = abs(signedArea2d(poly)) * 0.5
+  let scale = abs(signedArea2d(clip)) * 0.5
+  area > 1e-15 * scale
+
+## Whether two triangles are coplanar (within a tiny relative epsilon),
+## face the same way, and overlap with positive area.
+func sameOrientedCoplanarOverlap(t1, t2: array[3, Vec3]): bool =
+  let n1 = (t1[1] - t1[0]).cross(t1[2] - t1[0])
+  let n2 = (t2[1] - t2[0]).cross(t2[2] - t2[0])
+  let l1 = n1.len
+  let l2 = n2.len
+  if l1 <= 1e-30 or l2 <= 1e-30:
+    return false
+  let n1Hat = n1 / l1
+  let n2Hat = n2 / l2
+  if n1Hat.dot(n2Hat) <= 0.0 or abs(n1Hat.dot(n2Hat)) < 1.0 - 1e-9:
+    return false
+  let edgeScale = max((t1[1] - t1[0]).len,
+    max((t1[2] - t1[0]).len, (t2[1] - t2[0]).len))
+  if abs((t2[0] - t1[0]).dot(n1Hat)) > 1e-9 * max(edgeScale, 1e-12):
+    return false
+  let ax = abs(n1Hat.x)
+  let ay = abs(n1Hat.y)
+  let az = abs(n1Hat.z)
+  let drop = if ax >= ay and ax >= az: 0 elif ay >= az: 1 else: 2
+  coplanarOverlap(t1, t2, drop)
+
+## Tolerance-free test whether the surfaces of two closed meshes cross
+## properly: some edge of one passes through the interior of a triangle
+## of the other, or a face of one lies inside the other with the same
+## outward orientation (a degenerate slab overlap with no edge crossing).
+## Flush contact, shared vertices/edges and same-plane opposite-facing
+## faces do not count. This is the exact predicate the assembly MTV
+## search uses instead of the scale-tolerance contact classifier.
+proc surfacesCross*(a, b: PolyMesh): bool =
+  let trisA = meshTris(a)
+  let trisB = meshTris(b)
+  if trisA.len == 0 or trisB.len == 0:
+    return false
+  let bvhB = buildSpatial(trisB)
+  for ta in trisA:
+    for bi in bvhB.queryOverlap(ta.aabb):
+      let tb = trisB[int(bi)]
+      if strictPiercingPoint(ta.v, tb.v).isSome or
+          strictPiercingPoint(tb.v, ta.v).isSome:
+        return true
+      if sameOrientedCoplanarOverlap(ta.v, tb.v):
+        return true
+  false
 
 ## Classify pairwise contact using a scale-invariant grazing ratio and
 ## deep-penetration vs flush-contact disambiguation.

@@ -11,8 +11,8 @@
 
 import std/[algorithm, json, math, options, strutils, tables]
 import ../core/[
-  boolean, errors, fs_roots, importers, instancing, invariants, mesh, units,
-  vecmath]
+  assembly, boolean, errors, fs_roots, importers, instancing, invariants, mesh,
+  units, vecmath]
 
 # `SceneInstance.trs` is a core `Trs`; consumers that name the type get it here.
 export instancing
@@ -498,6 +498,222 @@ func worldMesh*(inst: SceneInstance): PolyMesh =
 proc totalInstanceCount*(s: LangScene): int =
   for list in s.instances.values:
     result += list.len
+
+# ---------------------------------------------------------------------------
+# Assembly solving and fuse over the live scene
+# ---------------------------------------------------------------------------
+
+## Fuse compatibility key for a part: its group plus all BIM attributes
+## except the display `name`. Parts only fuse with equal keys, so a wall
+## never merges into a column or across storeys/materials/groups.
+proc compatKey*(s: LangScene, name: string): string =
+  let attrs = if s.partAttrs.hasKey(name): s.partAttrs[name]
+    else: initTable[string, string]()
+  fuseCompatKey(attrs, s.partGroup(name).get(""))
+
+proc instanceEntryExists(s: LangScene, name: string): bool =
+  for list in s.instances.values:
+    for inst in list:
+      if inst.name == name:
+        return true
+
+## Run the collision solver over all parts and placed instances
+## (or only the selected ones when `onlyParts` is non-empty; it accepts
+## part names, instance names and whole instance-set names, and so does
+## `opts.pinned`, which pins every instance of a named set), applying the
+## resulting translations in place: part meshes are translated,
+## instances move by adjusting their TRS translation. Returns the
+## solver report (per-entry deltas, residual pairs).
+proc solveSceneCollisions*(s: LangScene, opts: SolveOptions,
+    onlyParts: seq[string] = @[]): SolveReport =
+  var sopts = opts
+  # `pinned` may name a part, one instance, or a whole instance set (which
+  # expands to every instance of that set).
+  var pinned: seq[string] = @[]
+  for name in opts.pinned:
+    if s.hasPart(name) or s.instanceEntryExists(name):
+      if name notin pinned:
+        pinned.add name
+    elif s.instances.hasKey(name):
+      for inst in s.instances[name]:
+        if inst.name notin pinned:
+          pinned.add inst.name
+    else:
+      raise s.unknownPart(name)
+  sopts.pinned = pinned
+  var entries: seq[AssemblyEntry] = @[]
+  var partOfEntry: seq[string] = @[]
+  var instRef: seq[(string, int)] = @[]
+  for name in s.partNames():
+    if onlyParts.len > 0 and name notin onlyParts:
+      continue
+    entries.add assemblyEntry(name, s.parts[name].mesh)
+    partOfEntry.add name
+    instRef.add ("", -1)
+  var setNames: seq[string] = @[]
+  for setName in s.instances.keys:
+    setNames.add setName
+  setNames.sort()
+  for setName in setNames:
+    for i, inst in s.instances[setName]:
+      if onlyParts.len > 0 and inst.name notin onlyParts and
+          setName notin onlyParts:
+        continue
+      entries.add assemblyEntry(inst.name, worldMesh(inst))
+      partOfEntry.add ""
+      instRef.add (setName, i)
+  result = solveCollisions(entries, sopts)
+  var touched = false
+  for i, d in result.deltas:
+    if d.lenSq == 0.0:
+      continue
+    touched = true
+    if partOfEntry[i].len > 0:
+      let partName = partOfEntry[i]
+      for name, entry in mpairs(s.parts):
+        if name == partName:
+          entry.mesh.translate(d)
+          entry.inv = compute(entry.mesh)
+          entry.overlapCache = none(OverlapCheck)
+          entry.selfIxCache = none(OverlapCheck)
+    else:
+      let (setName, idx) = instRef[i]
+      var tr = s.instances[setName][idx].trs
+      tr.translation[0] += d.x
+      tr.translation[1] += d.y
+      tr.translation[2] += d.z
+      s.instances[setName][idx].trs = tr
+  if touched:
+    inc s.revision
+
+type SceneFuseEntry = object
+  display: string
+  isInstance: bool
+  setName: string
+  instIndex: int
+
+proc removeInstanceEntry(s: LangScene, setName, entryName: string) =
+  if not s.instances.hasKey(setName):
+    return
+  var idx = -1
+  for i, inst in s.instances[setName]:
+    if inst.name == entryName:
+      idx = i
+      break
+  if idx < 0:
+    return
+  s.instances[setName].delete(idx)
+  if s.instances[setName].len == 0:
+    s.instances.del(setName)
+  inc s.revision
+
+## Fuse touching/interpenetrating parts and placed instances in place
+## (see `assembly.fuseParts` for eligibility). `names` empty means all
+## parts and all instances; otherwise it may list part names, instance
+## set names or individual instance names. Instances fuse only with
+## instances of their own set (their key includes the set), and any
+## component that includes an instance becomes a normal part, because a
+## fused solid no longer shares the prototype. Each fused component
+## becomes one part named after its first sorted member, or `resultName`
+## when given and exactly one component fused. Attributes and group are
+## inherited from the first member; components that fail are left
+## untouched and reported.
+proc fuseSceneParts*(s: LangScene, names: seq[string], opts: FuseOptions,
+    resultName: Option[string] = none(string)): FuseReport =
+  var selected: seq[string] = @[]
+  var instCands: seq[(string, int, string)] = @[]
+  proc addInst(setName: string, idx: int, display: string) =
+    for cand in instCands:
+      if cand[0] == setName and cand[1] == idx:
+        return
+    instCands.add (setName, idx, display)
+  if names.len == 0:
+    selected = s.partNames()
+    var setNames: seq[string] = @[]
+    for setName in s.instances.keys:
+      setNames.add setName
+    setNames.sort()
+    for setName in setNames:
+      for i, inst in s.instances[setName]:
+        addInst(setName, i, inst.name)
+  else:
+    for name in names:
+      var found = false
+      if s.hasPart(name):
+        if name notin selected:
+          selected.add name
+        found = true
+      if s.instances.hasKey(name):
+        for i, inst in s.instances[name]:
+          addInst(name, i, inst.name)
+        found = true
+      for setName in s.instances.keys:
+        for i, inst in s.instances[setName]:
+          if inst.name == name:
+            addInst(setName, i, inst.name)
+            found = true
+      if not found:
+        raise s.unknownPart(name)
+  selected.sort()
+  instCands.sort(proc(x, y: (string, int, string)): int = cmp(x[2], y[2]))
+
+  var sub = initOrderedTable[string, PolyMesh]()
+  var entryOf = initTable[string, SceneFuseEntry]()
+  var preFailures: seq[FuseFailure] = @[]
+  for name in selected:
+    sub[name] = s.parts[name].mesh
+    entryOf[name] = SceneFuseEntry(display: name)
+  for (setName, idx, display) in instCands:
+    if sub.hasKey(display):
+      preFailures.add FuseFailure(members: @[display],
+        message: "instance name collides with another fuse candidate")
+      continue
+    sub[display] = s.instances[setName][idx].worldMesh()
+    entryOf[display] = SceneFuseEntry(
+      display: display, isInstance: true, setName: setName, instIndex: idx)
+
+  let keyOf = proc(name: string): string {.closure.} =
+    let entry = entryOf[name]
+    if entry.isInstance:
+      let inst = s.instances[entry.setName][entry.instIndex]
+      "instance:" & entry.setName & ";" &
+        fuseCompatKey(s.getPartAttrs(name), inst.group.get(""))
+    else:
+      s.compatKey(name)
+  let (fusedTable, rep) = fuseParts(sub, opts, keyOf)
+  result = rep
+  result.failures = preFailures & result.failures
+  for ci in 0 ..< result.components.len:
+    let comp = result.components[ci]
+    let merged = fusedTable[comp.name]
+    let first = entryOf[comp.members[0]]
+    let attrs = s.getPartAttrs(first.display)
+    let grp =
+      if first.isInstance:
+        s.instances[first.setName][first.instIndex].group
+      else:
+        s.partGroup(first.display)
+    var mergedName = comp.name
+    if resultName.isSome and result.components.len == 1:
+      mergedName = resultName.get
+      if mergedName != comp.name and mergedName in comp.members:
+        mergedName = comp.name
+      elif mergedName != comp.name and
+          (s.hasPart(mergedName) or s.instanceEntryExists(mergedName)):
+        raise newException(SceneError,
+          "fuse result name '" & mergedName & "' already exists")
+    discard s.setPart(mergedName, merged)
+    if attrs.len > 0:
+      s.setPartAttrs(mergedName, attrs)
+    if grp.isSome:
+      s.setPartGroup(mergedName, grp.get)
+    for m in comp.members:
+      let entry = entryOf[m]
+      if entry.isInstance:
+        s.removeInstanceEntry(entry.setName, entry.display)
+      elif m != mergedName:
+        s.removePart(m)
+    result.components[ci].name = mergedName
 
 # ---------------------------------------------------------------------------
 # Scalars, notes, warnings

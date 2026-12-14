@@ -38,6 +38,11 @@ type
     includeRawBox*: bool
     contactTolerance*: Option[float]
     reportDisjoint*: bool
+    fixCollisions*: bool
+    seatGaps*: bool
+    fuseTouching*: bool
+    pinned*: seq[string]
+    solveClearance*: float
     asJson*: bool
     exportScene*: bool
     outPath*: Option[string]
@@ -108,6 +113,16 @@ func parseAngle(s: string): Option[float] =
     let d = parseFloat(s)
     if d.isFinite and d >= 0.0:
       return some(min(d, 180.0))
+  except ValueError:
+    discard
+  none(float)
+
+## Parse a non-negative finite length (solver clearance).
+func parseNonNegativeLength(s: string): Option[float] =
+  try:
+    let t = parseFloat(s)
+    if t.isFinite and t >= 0.0:
+      return some(t)
   except ValueError:
     discard
   none(float)
@@ -248,6 +263,35 @@ proc parseCommon*(args: seq[string], command: Command): CommonOptions =
     of "--report-disjoint":
       result.reportDisjoint = true
       inc i
+    of "--fix-collisions":
+      result.fixCollisions = true
+      inc i
+    of "--seat-gaps":
+      result.seatGaps = true
+      result.fixCollisions = true
+      inc i
+    of "--fuse-touching":
+      result.fuseTouching = true
+      inc i
+    of "--pinned":
+      if i + 1 >= args.len:
+        usageError("--pinned requires a comma-separated part list")
+      for name in args[i + 1].split(','):
+        let trimmed = name.strip()
+        if trimmed.len > 0 and trimmed notin result.pinned:
+          result.pinned.add trimmed
+      i += 2
+    of "--solve-clearance":
+      if i + 1 >= args.len:
+        usageError("--solve-clearance requires a length in model units")
+      let v = parseNonNegativeLength(args[i + 1])
+      if v.isNone:
+        usageError(
+          "--solve-clearance must be a non-negative finite length (got '" &
+            args[i + 1] & "')"
+        )
+      result.solveClearance = v.get()
+      i += 2
     of "--json":
       result.asJson = true
       inc i
@@ -338,7 +382,7 @@ proc parseSpec*(args: seq[string]): SpecOptions =
       i += 2
     of "--topic", "-t":
       if i + 1 >= args.len:
-        usageError("--topic requires value (deform|curves|uv|remesh|scene|bim)")
+        usageError("--topic requires value (deform|curves|uv|remesh|scene|bim|assembly)")
       result.topic = some(args[i + 1])
       i += 2
     of "--gbnf":

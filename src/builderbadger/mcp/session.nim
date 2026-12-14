@@ -18,7 +18,7 @@
 import std/[algorithm, json, math, options, os, strutils, tables, times]
 
 import ../bim/[ifc_export, meta]
-import ../core/[errors, exporters, features, fs_roots, instancing, invariants, mesh, render, units]
+import ../core/[assembly, errors, exporters, features, fs_roots, instancing, invariants, mesh, render, units]
 import ../core/scene as coreScene
 import ../lang/[pipe, scene, specs]
 import ./jsoncodec
@@ -323,6 +323,19 @@ proc orDefault(o: Option[string], d: string): string =
 proc boolArg(args: JsonNode, key: string, default: bool): bool =
   let f = field(args, key)
   if f.isSome and f.get.kind == JBool: f.get.getBool() else: default
+
+proc numberArg(args: JsonNode, key: string, default: float): float =
+  let f = field(args, key)
+  if f.isSome and f.get.kind == JFloat: f.get.getFloat()
+  elif f.isSome and f.get.kind == JInt: float(f.get.getInt())
+  else: default
+
+proc stringListArg(args: JsonNode, key: string): seq[string] =
+  let f = field(args, key)
+  if f.isSome and f.get.kind == JArray:
+    for item in f.get.items:
+      if item.kind == JString and not isBigU64(item):
+        result.add item.getStr()
 
 proc u64Arg(args: JsonNode, key: string, default: uint64): uint64 =
   let f = field(args, key)
@@ -818,10 +831,43 @@ proc handleEval(s: var Session, args: JsonNode): ToolResult =
     elif s.scene.parts.hasKey(protoName):
       s.instanceProtos[setName] = s.scene.parts[protoName].mesh
 
+  # Opt-in assembly fixes after a successful eval. The script remains
+  # the source of truth: moved/fused state lives in the session (tx
+  # undo still applies) and the deltas ride along as report lines.
+  var assemblyLines: seq[string] = @[]
+  try:
+    if boolArg(args, "fix_collisions", false) or
+        boolArg(args, "seat_gaps", false):
+      var sopts = defaultSolveOptions()
+      sopts.seatGaps = boolArg(args, "seat_gaps", false)
+      sopts.pinned = stringListArg(args, "pinned")
+      let clearance = numberArg(args, "solve_clearance", 0.0)
+      if not (clearance >= 0.0 and clearance < Inf):
+        return toolErr("ERR: solve_clearance must be a non-negative number")
+      sopts.clearance = clearance
+      let srep = s.scene.solveSceneCollisions(sopts)
+      assemblyLines.add assembly.summary(srep)
+    if boolArg(args, "fuse_touching", false):
+      var wantsIfc = false
+      for p in outPaths:
+        if splitFile(p).ext.toLowerAscii() == ".ifc":
+          wantsIfc = true
+      if wantsIfc:
+        assemblyLines.add "fuse skipped for .ifc export (IFC keeps one element per part)"
+      else:
+        let frep = s.scene.fuseSceneParts(@[], defaultFuseOptions())
+        assemblyLines.add assembly.summary(frep)
+  except DrawingbadgerError as e:
+    return toolErr("ERR: " & e.msg)
+  except CatchableError as e:
+    return toolErr("ERR: " & e.msg)
+
   var lines = s.observeWithSync(some(prevInv), elapsedMs)
   let crit = s.critique()
   if crit.isSome:
     lines.add "\n" & crit.get
+  for line in assemblyLines:
+    lines.add "\n" & line
 
   if outPaths.len > 0:
     let part = trimmedPartArg(args, "part")

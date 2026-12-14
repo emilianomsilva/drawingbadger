@@ -24,8 +24,9 @@
 
 import std/[algorithm, json, math, options, sequtils, strutils, tables]
 import ../core/[
-  boolean, curves, deform, errors, features, importers, instancing, invariants,
-  mesh, ops, primitives, remesh, selector, spatial, units, uv, vecmath]
+  assembly, boolean, curves, deform, errors, features, importers, instancing,
+  invariants, mesh, ops, primitives, remesh, selector, spatial, units, uv,
+  vecmath]
 import ./[scene, specs]
 
 export scene
@@ -513,6 +514,7 @@ const
     "sheet", "thread", "helix", "sweep", "text3d", "text", "gear", "load",
     "import", "load_scene", "load_solid", "bezier", "nurbs", "bspline",
     "clearance", "section", "features", "facts", "checkpoint", "rollback",
+    "solve", "fuse",
     "undo", "units", "unit", "del", "remove", "group", "inst", "instance",
     "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs",
     "deg", "rad", "floor", "ceil", "round", "min", "max", "clamp", "pow",
@@ -581,6 +583,8 @@ proc maxCallPositional(name: string): Option[int] =
   of "bezier": some(2)
   of "nurbs", "bspline": some(3)
   of "clearance", "section": some(2)
+  of "solve": some(0)
+  of "fuse": some(1)
   of "features", "facts": some(1)
   of "checkpoint", "rollback", "del", "remove", "units", "unit": some(1)
   of "undo": some(0)
@@ -674,6 +678,10 @@ proc allowedCallKwargs(name: string): Option[seq[string]] =
     some(@["points", "pts", "degree", "deg", "segs", "segments", "weights"])
   of "clearance": some(@["a", "b"])
   of "section": some(@["part", "p", "z"])
+  of "solve":
+    some(@["pinned", "clearance", "max_iter", "max_iterations", "seat",
+      "ignore_pairs", "tolerance", "parts"])
+  of "fuse": some(@["name", "parts", "tolerance", "min_area"])
   of "features", "facts": some(@["part", "p"])
   of "checkpoint", "rollback", "del", "remove": some(@["name", "tag"])
   of "group": some(@["path", "name", "parts", "children"])
@@ -1453,6 +1461,30 @@ proc mapStr(o: Option[Val], ctx: string): Option[string] =
 
 proc mapVec3(o: Option[Val], ctx: string): Option[Vec3] =
   if o.isSome: some(o.get.asVec3(ctx)) else: none(Vec3)
+
+proc strListFromVal(v: Val, ctx: string): seq[string] =
+  if v.kind == vkStr:
+    return @[v.s]
+  if v.kind == vkList:
+    for it in v.items:
+      result.add it.asStr(ctx)
+    return
+  raise newException(OpError, ctx & ": expected string or list of strings")
+
+proc strListFromOpt(o: Option[Val], ctx: string): seq[string] =
+  if o.isSome: strListFromVal(o.get, ctx) else: @[]
+
+proc pairListFromOpt(o: Option[Val], ctx: string): seq[(string, string)] =
+  if o.isNone:
+    return @[]
+  let v = o.get
+  if v.kind != vkList:
+    raise newException(OpError, ctx & ": ignore_pairs must be [[a, b], ...]")
+  for it in v.items:
+    let pair = strListFromVal(it, ctx)
+    if pair.len != 2:
+      raise newException(OpError, ctx & ": ignore_pairs entries must be [a, b]")
+    result.add (pair[0], pair[1])
 
 # ---------------------------------------------------------------------------
 # Call arguments
@@ -2325,6 +2357,70 @@ proc evalCallInner(
     let rep = sectionZ(m, z)
     p.scene.pushNote(summary(rep, partName))
     return numVal(rep.area)
+  of "solve":
+    var known: seq[string] = @[]
+    for n in p.scene.partNames():
+      known.add n
+    for setName in p.scene.instances.keys:
+      known.add setName
+      for inst in p.scene.instances[setName]:
+        known.add inst.name
+    let pinned = strListFromOpt(getOpt(kwm, "pinned"), ctx)
+    for pn in pinned:
+      if pn notin known:
+        raise newException(OpError, ctx & ": unknown pinned part '" & pn &
+          "' (existing parts: " & known.join(", ") & ")")
+    let onlyParts = strListFromOpt(getOpt(kwm, "parts"), ctx)
+    for pn in onlyParts:
+      if pn notin known:
+        raise newException(OpError, ctx & ": unknown part '" & pn &
+          "' (existing parts: " & known.join(", ") & ")")
+    var sopts = defaultSolveOptions()
+    sopts.pinned = pinned
+    let clearanceVal = getOpt(kwm, "clearance").mapNum(ctx).get(0.0)
+    if not clearanceVal.isFinite or clearanceVal < 0.0:
+      raise newException(OpError, ctx & ": clearance must be a non-negative number")
+    sopts.clearance = clearanceVal
+    let maxIterVal = orElse(
+      getOpt(kwm, "max_iter"), getOpt(kwm, "max_iterations")).mapNum(ctx)
+    if maxIterVal.isSome:
+      if maxIterVal.get < 0.0 or not maxIterVal.get.isFinite:
+        raise newException(OpError, ctx & ": max_iter must be a non-negative number")
+      sopts.maxIterations = int(maxIterVal.get)
+    sopts.seatGaps = getOpt(kwm, "seat").mapBool(ctx).get(false)
+    sopts.ignorePairs = pairListFromOpt(getOpt(kwm, "ignore_pairs"), ctx)
+    if kwm.hasKey("tolerance"):
+      let tol = kwm["tolerance"].asNum(ctx)
+      if not tol.isFinite or tol <= 0.0:
+        raise newException(OpError, ctx & ": tolerance must be a positive number")
+      sopts.contactTolerance = some(tol)
+    let srep = p.scene.solveSceneCollisions(sopts, onlyParts)
+    p.scene.pushNote(assembly.summary(srep))
+    return boolVal(srep.converged)
+  of "fuse":
+    var fuseNames: seq[string] = @[]
+    if pos.len > 0:
+      fuseNames = strListFromVal(pos[0], ctx)
+    elif kwm.hasKey("parts"):
+      fuseNames = strListFromVal(kwm["parts"], ctx)
+    var fopts = defaultFuseOptions()
+    if kwm.hasKey("tolerance"):
+      let tol = kwm["tolerance"].asNum(ctx)
+      if not tol.isFinite or tol <= 0.0:
+        raise newException(OpError, ctx & ": tolerance must be a positive number")
+      fopts.contactTolerance = some(tol)
+    let minArea = getOpt(kwm, "min_area").mapNum(ctx).get(0.0)
+    if not minArea.isFinite or minArea < 0.0:
+      raise newException(OpError, ctx & ": min_area must be a non-negative number")
+    fopts.minContactArea = minArea
+    let fuseResultName = getOpt(kwm, "name").mapStr(ctx)
+    var frep: FuseReport
+    try:
+      frep = p.scene.fuseSceneParts(fuseNames, fopts, fuseResultName)
+    except SceneError as e:
+      raise newException(OpError, ctx & ": " & e.msg)
+    p.scene.pushNote(assembly.summary(frep))
+    return numVal(float(frep.components.len))
   of "load", "import":
     let pathVal = orElse(orElse(getOpt(kwm, "path"), getOpt(kwm, "file")), firstOpt(pos))
     if pathVal.isNone:

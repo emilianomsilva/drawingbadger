@@ -120,6 +120,24 @@ function assert(cond, msg) {
   assert(!r.err, 'export failed: ' + r.text.slice(0, 120));
   assert(r.text.startsWith('# Exported by drawingbadger-core'), 'obj head');
 
+  // Assembly: separate an overlapping pair, then fuse a flush pair.
+  const [ap, al] = putStr(
+    'a = box(1,1,1)\nb = box(1,1,1) | translate(0.5,0,0)\n');
+  n = ex.drawingbadger_session_eval(id, ap, al, 0, 1);
+  r = result();
+  ex.drawingbadger_dealloc(ap, al);
+  assert(!r.err, 'assembly eval failed: ' + r.text.slice(0, 120));
+  const [pp2, pl2] = putStr('["a"]');
+  n = ex.drawingbadger_session_solve(id, pp2, pl2, 0.0, 0);
+  r = result();
+  ex.drawingbadger_dealloc(pp2, pl2);
+  assert(!r.err && r.text.includes('solve: converged=true'),
+    'session solve: ' + r.text.slice(0, 120));
+  n = ex.drawingbadger_session_fuse(id);
+  r = result();
+  assert(!r.err && r.text.includes('fuse: components=1'),
+    'session fuse: ' + r.text.slice(0, 120));
+
   // Error path: unknown session id reports through the result buffer.
   ex.drawingbadger_session_inspect(9999);
   r = result();

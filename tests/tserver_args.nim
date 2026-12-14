@@ -88,6 +88,6 @@ suite "server args":
       "USAGE: drawingbadger-server [--bind 127.0.0.1:8080] [--workers 4]\n" &
       "ENDPOINTS:\n" &
       "GET  /health\n" &
-      "GET  /spec[?dialect=compact|gbnf=1|topic=deform|curves|uv|remesh|scene|bim]\n" &
+      "GET  /spec[?dialect=compact|gbnf=1|topic=deform|curves|uv|remesh|scene|bim|assembly]\n" &
       "POST /v1/eval\n" &
       "POST /v1/process"

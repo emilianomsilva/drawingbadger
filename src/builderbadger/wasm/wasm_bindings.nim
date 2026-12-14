@@ -252,6 +252,18 @@ proc drawingbadgerSessionEvalWithUnitC*(
     drawingbadgerSessionEvalWithUnit(
       id, readUtf8(codePtr, codeLen), dialect, strict, unit)
 
+proc drawingbadgerSessionSolveC*(id: uint32, pinnedPtr: ptr uint8,
+    pinnedLen: csize_t, clearance: float64, seat: uint32): uint32 {.
+    exportc: "drawingbadger_session_solve", cdecl, dynlib.} =
+  guarded:
+    drawingbadgerSessionSolve(
+      id, readUtf8(pinnedPtr, pinnedLen), clearance, seat)
+
+proc drawingbadgerSessionFuseC*(id: uint32): uint32 {.
+    exportc: "drawingbadger_session_fuse", cdecl, dynlib.} =
+  guarded:
+    drawingbadgerSessionFuse(id)
+
 proc drawingbadgerSessionInspectC*(id: uint32): uint32 {.
     exportc: "drawingbadger_session_inspect", cdecl, dynlib.} =
   drawingbadgerSessionInspect(id)

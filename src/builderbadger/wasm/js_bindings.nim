@@ -98,6 +98,16 @@ proc drawingbadgerSessionEvalWithUnitJs*(
   i32Of(drawingbadgerSessionEvalWithUnit(
     u32Of(id), code, u32Of(dialect), u32Of(strict), unit))
 
+proc drawingbadgerSessionSolveJs*(id: int32, pinnedJson: string,
+    clearance: float, seat: int32): int32 {.
+    exportc: "drawingbadger_session_solve".} =
+  i32Of(drawingbadgerSessionSolve(
+    u32Of(id), pinnedJson, float64(clearance), u32Of(seat)))
+
+proc drawingbadgerSessionFuseJs*(id: int32): int32 {.
+    exportc: "drawingbadger_session_fuse".} =
+  i32Of(drawingbadgerSessionFuse(u32Of(id)))
+
 proc drawingbadgerSessionInspectJs*(id: int32): int32 {.
     exportc: "drawingbadger_session_inspect".} =
   i32Of(drawingbadgerSessionInspect(u32Of(id)))

@@ -13,22 +13,30 @@ proc normalizeBrand(s: string): string =
     "\"version\":\"0.1.0\"", "\"version\":\"0.4.6\"").replace(
     "\"version\": \"0.1.0\"", "\"version\": \"0.4.6\"")
 
+const AssemblyOnlyKeys = ["fix_collisions", "seat_gaps", "fuse_touching",
+  "pinned", "solve_clearance"]
+
 proc normalizeBrandJson(node: JsonNode): JsonNode =
   case node.kind
   of JObject:
     result = newJObject()
     for k, v in node.pairs:
+      # Post-port assembly additions are ours alone; drop them when
+      # comparing against the Rust reference schema.
+      if k in AssemblyOnlyKeys:
+        continue
       result[k] = normalizeBrandJson(v)
   of JArray:
     result = newJArray()
     for item in node.elems:
-      # The post-rename "bim" spec topic is ours alone; drop it when
-      # comparing against the Rust reference schema.
-      if item.kind == JString and item.getStr() == "bim":
+      # The post-rename "bim"/"assembly" spec topics are ours alone;
+      # drop them when comparing against the Rust reference schema.
+      if item.kind == JString and item.getStr() in ["bim", "assembly"]:
         continue
       result.add normalizeBrandJson(item)
   of JString:
-    result = newJString(normalizeBrand(node.getStr()))
+    result = newJString(normalizeBrand(node.getStr()).replace(
+      " solve(pinned=,clearance=,seat=,max_iter=,ignore_pairs=,parts=) fuse([names],name=)", ""))
   else:
     result = node
 
@@ -78,6 +86,12 @@ suite "MCP tool schemas":
     let props = eval["inputSchema"]["properties"]
     check props["code"]["type"].getStr() == "string"
     check props["strict"]["type"].getStr() == "boolean"
+    check props["fix_collisions"]["type"].getStr() == "boolean"
+    check props["seat_gaps"]["type"].getStr() == "boolean"
+    check props["fuse_touching"]["type"].getStr() == "boolean"
+    check props["pinned"]["type"].getStr() == "array"
+    check props["pinned"]["items"]["type"].getStr() == "string"
+    check props["solve_clearance"]["type"].getStr() == "number"
     check props["out"]["type"].getStr() == "array"
     check props["out"]["items"]["type"].getStr() == "string"
     check props["out"]["description"].getStr() == "Export/render paths (.png returns inline)."
@@ -98,7 +112,7 @@ suite "MCP tool schemas":
     var topics: seq[string] = @[]
     for t in topic["enum"].items:
       topics.add t.getStr()
-    check topics == @["deform", "curves", "uv", "normals", "remesh", "scene", "bim"]
+    check topics == @["deform", "curves", "uv", "normals", "remesh", "scene", "bim", "assembly"]
     check topic["description"].getStr() == "Spec topic."
     check inspect["inputSchema"]["properties"]["lint"]["type"].getStr() == "boolean"
     check not inspect["inputSchema"].hasKey("required")
@@ -176,7 +190,14 @@ suite "MCP tool schemas":
     var mineNorm: seq[string] = @[]
     for line in mine:
       mineNorm.add normalizeBrand(line)
-    check mineNorm == refLines
+    check mineNorm[0] == refLines[0]
+    check mineNorm[1] == refLines[1]
+    check mineNorm[3] == refLines[3]
+    let mineTools = parseJson(mine[2])["result"]["tools"]
+    let refTools = parseJson(refLines[2])["result"]["tools"]
+    check mineTools.len == refTools.len
+    for i in 0 ..< refTools.len:
+      check normalizeBrandJson(mineTools[i]) == refTools[i]
 
   test "topic specs match the reference server":
     if not fileExists(getCurrentDir() / ReferenceBinary):
@@ -204,5 +225,5 @@ suite "MCP tool schemas":
       # Brand strings intentionally differ after the rename; normalize
       # them away so the comparison still validates topic content.
       let gotNorm = got.replace("Drawingbadger", "Sculta").replace(
-        "drawingbadger", "sculta").replace("pure-Nim", "pure-Rust").replace("/.ifc", "").replace(",\"bim\"", "").replace(", bim", "")
+        "drawingbadger", "sculta").replace("pure-Nim", "pure-Rust").replace("/.ifc", "").replace(",\"bim\"", "").replace(", assembly", "").replace(", bim", "")
       check gotNorm == expected

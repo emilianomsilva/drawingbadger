@@ -14,7 +14,7 @@ Verified with the test suites listed at the bottom.
 | `drawingbadger-cad` | `src/builderbadger/cad/` | ported; STEP import complete |
 | `drawingbadger-print` | `src/drawingbadger_print.nim`, `src/builderbadger/print/` | ported; exports match the Rust oracle (GLB/STEP differ only in brand strings); MCP is the binary's own `--mcp` mode, as in Rust |
 | `drawingbadger-server` | `src/drawingbadger_server.nim`, `src/builderbadger/server/` | ported; handler/transport differentials match the Rust oracle |
-| `drawingbadger-wasm` | `src/builderbadger/wasm/` | ported; `.wasm` artifact builds via `scripts/build_wasm.sh` (clang + wasm-ld + wasi-libc) and passes the Node host test (`tools/wasm_host_test.js`); all 29 exports present |
+| `drawingbadger-wasm` | `src/builderbadger/wasm/` | ported; `.wasm` artifact builds via `scripts/build_wasm.sh` (clang + wasm-ld + wasi-libc) and passes the Node host test (`tools/wasm_host_test.js`); the 29 Rust-oracle exports are unchanged, plus the assembly additions `drawingbadger_session_solve`/`drawingbadger_session_fuse` (31 total, covered by `twasm_bindings`) |
 
 ## BIM module (post-parity addition)
 
@@ -67,6 +67,27 @@ reads finished meshes.
   The JS backend route remains blocked by core stdlib usage (`osproc`)
   under `--backend:js`; the C-ABI wasm build above is the supported one.
 
+## Assembly module (post-parity addition)
+
+`src/builderbadger/core/assembly.nim` adds opt-in collision solving and
+touching-parts fuse on top of `spatial.nim` contact classification:
+rich contact info (penetration depth, MTV, coplanar contact area), a
+translation-only Gauss-Seidel solver (`solve()` pipe op, CLI
+`--fix-collisions`, MCP `fix_collisions`/`seat_gaps`/`pinned`/
+`solve_clearance` eval params, `POST /v1/eval` fields,
+`drawingbadger_session_solve`) and boolean-union fuse of
+touching/interpenetrating parts and placed instances gated by equal
+BIM attrs + group (`fuse()` pipe op, CLI `--fuse-touching`, MCP
+`fuse_touching`, `POST /v1/eval`, `drawingbadger_session_fuse`);
+instance components materialise as parts because a fused solid no
+longer shares the prototype. The MTV search is tolerance-free: it
+bisects until adjacent doubles against an exact surface-crossing
+predicate, so the reported move separates any real overlap while exact
+flush contact stays separated. Default evaluation is unchanged; the
+Rust parity corpus is unaffected because every entry point is opt-in.
+See the README "Assembly" section and
+`examples/paredes_solve_fuse.dbadger`.
+
 ## Known residuals
 
 1. Wasm builds use `--mm:none` (leaks per-operation allocations per
@@ -118,9 +139,12 @@ Development/test builds keep Nim's debug profile on purpose.
 ## Verification
 
 - `nimble test` runs every `tests/t*.nim` file as its own binary:
-  **71 files, 1,050 checks, all passing** — core 397 (incl. legacy
-  suites), lang 131, cli 79, mcp 82, cad 168, print 78, server 44,
-  wasm 38, bim 33.
+  **74 files, 1,096 checks, all passing** — core 418 (incl. legacy
+  suites and the new `tcore_assembly`), lang 147 (incl.
+  `tlang_solve_fuse`), cli 82, mcp 83, server 45 (all include the new
+  assembly-flag checks), strict 2 (the new `tstrict_warnings` warning
+  gate), wasm 40 (solve/fuse over native and C-ABI pointers); cad 168,
+  bim 33 and print 78 unchanged.
 - `nimble smoke` runs the fast aggregate suite (`tests/all_tests.nim`).
 - `nimble parity` runs the differential harness against the Rust
   reference: **31/31 fixtures pass**, with and without `--ignore-text`.

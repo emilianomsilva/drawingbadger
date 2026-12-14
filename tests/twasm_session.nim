@@ -396,6 +396,37 @@ suite "wasm invariants and features":
     check txt().contains("unknown part 'nope'")
     drawingbadgerSessionFree(id)
 
+  test "assembly solve and fuse":
+    let solveId = drawingbadgerSessionNew()
+    discard drawingbadgerSessionEval(solveId,
+      "a = box(1,1,1)\nb = box(1,1,1) | translate(0.5,0,0)\n", 0'u32, 0'u32)
+    check not isErr()
+    discard drawingbadgerSessionSolve(solveId, "[\"a\"]", 0.0, 0'u32)
+    check not isErr()
+    check txt().contains("solve: converged=true")
+    discard drawingbadgerSessionInspect(solveId)
+    let obs = asJson()
+    check obs["parts"]["b"]["bbox_min"][0].getFloat() >= 0.5 - 1e-6
+    check abs(obs["parts"]["a"]["bbox_min"][0].getFloat() + 0.5) < 1e-9
+    discard drawingbadgerSessionSolve(solveId, "{", 0.0, 0'u32)
+    check isErr()
+    check txt().contains("invalid pinned list")
+    discard drawingbadgerSessionSolve(solveId, "[\"a\"]", -1.0, 0'u32)
+    check isErr()
+    check txt().contains("non-negative")
+    drawingbadgerSessionFree(solveId)
+
+    let fuseId = drawingbadgerSessionNew()
+    discard drawingbadgerSessionEval(fuseId,
+      "a = box(1,1,1)\nb = box(1,1,1) | translate(1,0,0)\n", 0'u32, 0'u32)
+    check not isErr()
+    discard drawingbadgerSessionFuse(fuseId)
+    check not isErr()
+    check txt().contains("fuse: components=1")
+    discard drawingbadgerSessionInspect(fuseId)
+    check asJson()["parts"].len == 1
+    drawingbadgerSessionFree(fuseId)
+
   test "features payload":
     let id = boxedSession()
     discard drawingbadgerSessionFeatures(id, "")

@@ -9,8 +9,8 @@ Licensed under GPL-3.0-or-later, like the original.
 
 ## Status
 
-All eight Rust crates are ported to Nim and covered by tests (71 test
-files, 1,050 checks via `nimble test`). The differential parity harness
+All eight Rust crates are ported to Nim and covered by tests (74 test
+files, 1,096 checks via `nimble test`). The differential parity harness
 passes 31/31 fixtures against the Rust reference binary. The
 `drawingbadger-wasm` artifact builds to `build/drawingbadger.wasm` via
 `scripts/build_wasm.sh` (clang + wasm-ld + wasi-libc) and passes the
@@ -56,7 +56,7 @@ references/sculta-main/   read-only Rust oracle
 | `drawingbadger-print` | `src/drawingbadger_print.nim` | 3D-print DFM audit, orientation, `.3mf`/`.step` export; own `--mcp` mode |
 | `drawingbadger-server` | `src/drawingbadger_server.nim` | HTTP service: `GET /health`, `GET /spec`, `POST /v1/eval`, `POST /v1/process` |
 | `drawingbadger-cad` | `src/builderbadger/cad/cli.nim` | CAD CLI + MCP: STEP import, CNC DFM, ISO fits, parametric schemas, spatial probing |
-| `drawingbadger.wasm` | `src/builderbadger/wasm/` | WebAssembly reactor module (C ABI, 29 `drawingbadger_*` exports); see below |
+| `drawingbadger.wasm` | `src/builderbadger/wasm/` | WebAssembly reactor module (C ABI, 31 `drawingbadger_*` exports); see below |
 
 ## BIM / IFC export
 
@@ -80,6 +80,38 @@ complete small-house model. The MCP `export` tool accepts `.ifc` paths too.
 
 Script files use the `.dbadger` extension; loaders also accept the legacy
 `.sculta` spelling.
+
+## Assembly: collision solving & fuse (opt-in)
+
+Interpenetrating or merely touching parts are normal in masonry/BIM
+plans (wall corners overlap, columns pierce walls). Two opt-in tools
+resolve them; plain evaluation never moves or merges parts.
+
+- `solve(pinned=[...], clearance=, seat=true, max_iter=,
+  ignore_pairs=[[a, b]], parts=[...])` in a script, or
+  `drawingbadger eval --fix-collisions [--seat-gaps] [--pinned a,b]
+  [--solve-clearance L]`, translates parts/instances apart along the
+  minimum translation vector until no pair interpenetrates. Pinned
+  parts never move; free pairs split the move by inverse volume.
+  Returns/reports convergence, per-part deltas and residual pairs —
+  never a silent success.
+- `fuse()` / `fuse(["w1", "w2"], name="wall")` in a script, or
+  `--fuse-touching` at export time, boolean-unions connected components
+  of interpenetrating or flush-touching (real coplanar area; edge
+  touches excluded) parts into single solids. Only parts with equal
+  BIM attributes and group fuse, so walls never merge into columns;
+  `--fuse-touching` is skipped for `.ifc` exports. Placed instances
+  participate: each fuses with instances of its own set, and a merged
+  component becomes a normal part (a fused solid no longer shares the
+  prototype).
+
+Reports ride along as query notes in scripts, under `solve`/`fuse`
+keys in `--json` output, and as appended lines in MCP `eval` and
+`POST /v1/eval` results (`fix_collisions` / `seat_gaps` /
+`fuse_touching` / `pinned` / `solve_clearance` parameters). The wasm C
+ABI mirrors them as `drawingbadger_session_solve` /
+`drawingbadger_session_fuse`. See `drawingbadger spec --topic assembly`
+and `examples/paredes_solve_fuse.dbadger`.
 
 ## Environment variables
 
@@ -146,8 +178,9 @@ documented in the script header.
 ## Porting policy
 
 - Strict Nim profile in `config.nims`: ORC memory management, style checks as
-  errors, selected warnings promoted to errors, no unsafe escape hatches
-  outside explicit FFI modules.
+  errors, every compiler warning promoted to an error (`tstrict_warnings`
+  keeps the list in sync with `nim --warnings:list`), no unsafe escape
+  hatches outside explicit FFI modules.
 - The Rust binary is the oracle. Every ported module gets tests, and every
   surface gets a parity check before it is considered done.
 - Numeric parity is semantic, not byte-identical: the harness compares JSON

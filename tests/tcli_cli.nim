@@ -123,6 +123,46 @@ suite "CLI driver":
     check norm.contains("\"ok\":true")
     check norm.contains("\"diff\":\"+a (vol=1.000)\"")
 
+  test "assembly fix flags":
+    block:
+      # --fix-collisions separates the overlap before linting: clean.
+      let r = runCli(
+        @["lint", "--json", "--fix-collisions", "--pinned", "a", "-"],
+        "a = box(1,1,1)\nb = box(1,1,1) | translate(0.5, 0, 0)\n",
+      )
+      check r.code == 0
+      check r.stderr == ""
+      check r.stdout.contains("\"clean\":true")
+      check r.stdout.contains("\"converged\":true")
+      check r.stdout.contains("\"part\":\"b\"")
+    block:
+      # Without the flag the same scene lints dirty.
+      let r = runCli(
+        @["lint", "--json", "-"],
+        "a = box(1,1,1)\nb = box(1,1,1) | translate(0.5, 0, 0)\n",
+      )
+      check r.code == 0
+      check r.stdout.contains("\"clean\":false")
+      check not r.stdout.contains("\"solve\"")
+    block:
+      # --fuse-touching reports the merged flush pair in JSON.
+      let r = runCli(
+        @["eval", "--json", "--fuse-touching", "-"],
+        "a = box(1,1,1)\nb = box(1,1,1) | translate(1, 0, 0)\n",
+      )
+      check r.code == 0
+      check r.stdout.contains("\"fuse\":{\"components\":[{\"members\":[\"a\",\"b\"],\"name\":\"a\"}]")
+    block:
+      # Instance meshes take part too (even with an anonymous prototype),
+      # and the merged component becomes a normal part.
+      let r = runCli(
+        @["eval", "--json", "--fuse-touching", "-"],
+        "inst(box(1,1,1), at=[(0,0,0),(1,0,0)], name=\"tiles\")\n",
+      )
+      check r.code == 0
+      check r.stdout.contains(
+        "\"fuse\":{\"components\":[{\"members\":[\"tiles_0\",\"tiles_1\"],\"name\":\"tiles_0\"}]")
+
   test "script errors exit 1":
     block:
       let r = runCli(@["eval", "-"], "a = box(1,\n")

@@ -39,10 +39,13 @@ suite "CLI spec":
     check specTopic("scene").contains(".obj")
     check specTopic("scene").contains(".3mf")
     check specTopic("scene").contains(".step")
+    check specTopic("assembly").contains("solve()")
+    check specTopic("assembly").contains("fuse()")
+    check SPEC_PIPE.contains("solve(pinned=")
 
   test "topic errors":
     try:
       discard specTopic("bogus")
       check false
     except DrawingbadgerError as e:
-      check e.msg == "unknown spec topic 'bogus' (valid: deform, curves, uv, remesh, scene, bim)"
+      check e.msg == "unknown spec topic 'bogus' (valid: deform, curves, uv, remesh, scene, bim, assembly)"
