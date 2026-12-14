@@ -59,11 +59,14 @@ reads finished meshes.
   no `wasm32` OS target, so `--cpu:wasm32 --os:linux` plus passC/passL
   sysroot flags drive the C backend; see `scripts/build_wasm.sh`). The
   module is a reactor (`--no-entry`, `crt1-reactor.o`): hosts call
-  `_initialize()` then `NimMain()`. It compiles with `--mm:none` —
-  Nim's ORC allocator corrupts its heap under wasm32 + wasi-libc
-  emulated-mman (verified), and `--mm:refc` hangs after the first eval —
-  so per-operation allocations leak for the module instance's lifetime;
-  hosts should instantiate a fresh module per long-lived session batch.
+  `_initialize()` then `NimMain()`. It compiles with `--mm:none` (the
+  `NIM_MM` override exists for experiments): measured with
+  `tools/wasm_leak_probe.js`, no Nim 2.4 MM is bounded under
+  wasm32-wasi — none grows ~0.5 MB/eval and traps after ~36
+  same-session evals, regions grows unboundedly (2.8 GB at 1,000
+  evals), markAndSweep traps within 25 evals, refc crashes in GC, and
+  ORC corrupts its heap under wasi-libc emulated-mman — so hosts
+  should instantiate a fresh module per small batch.
   The JS backend (`src/builderbadger/wasm/js_bindings.nim`) also compiles
   the full engine now (the Blender bridge's `osproc` use is isolated
   behind `when not defined(js)`); eval/inspect/solve/export run under
@@ -94,9 +97,9 @@ See the README "Assembly" section and
 
 ## Known residuals
 
-1. Wasm builds use `--mm:none` (leaks per-operation allocations per
-   module instance; see module notes). ORC corruption under
-   wasm32/emulated-mman is a Nim/toolchain issue, not fixed by the port.
+1. Wasm builds use `--mm:none`: no Nim 2.4 memory manager is bounded
+   under wasm32-wasi (see `tools/wasm_leak_probe.js` findings in the
+   module notes), so hosts instantiate a fresh module per small batch.
    The JS backend compiles and runs eval/inspect/solve, but boolean
    assembly diverges there (u64 edge keys / table iteration order under
    `--backend:js`); the C-ABI build is the supported route.

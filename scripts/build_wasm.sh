@@ -18,13 +18,16 @@
 #                       location clang expects, a symlink override tree
 #                       is assembled under build/wasm-resource.
 #
-# Memory manager: --mm:none. The default ORC allocator corrupts its heap
-# under wasm32 + wasi-libc emulated-mman in this toolchain (crash in
-# addToSharedFreeListBigChunks during parsing), and --mm:refc hangs after
-# the first eval. --mm:none (plain malloc) is verified end-to-end; the
-# trade-off is that per-operation allocations leak for the lifetime of
-# the module instance, so hosts should instantiate a fresh module per
-# long-lived session batch and discard it when done.
+# Memory manager: --mm:none (override with NIM_MM=... for experiments;
+# there is no --mm:malloc in Nim 2.4). Measured 2026-12-14 with
+# tools/wasm_leak_probe.js (wasi-sdk 24, clang 18.1.2): none grows
+# ~0.5 MB/eval and traps after ~36 same-session evals; regions survives
+# but grows unboundedly (2.8 GB / 1,000 evals); markAndSweep traps
+# within 25 evals; refc crashes in GC; orc corrupts its heap under
+# wasm32 + wasi-libc emulated-mman in this toolchain (crash in
+# addToSharedFreeListBigChunks during parsing). No MM is bounded, so
+# hosts should instantiate a fresh module per small batch (the host
+# test flow of a few evals per instance) and discard it when done.
 #
 # Host contract: instantiate with wasi_snapshot_preview1 imports, call
 # _initialize() then NimMain() once, then the drawingbadger_* exports.
@@ -35,7 +38,9 @@ cd "$(dirname "$0")/.."
 CLANG="${CLANG:-clang}"
 SYSROOT="${WASI_SYSROOT:-/usr}"
 OUT="${OUT:-build/drawingbadger.wasm}"
-NIMCACHE="build/wasm-nimcache"
+NIMCACHE="${NIMCACHE:-build/wasm-nimcache}"
+# Memory manager override for experiments (default none; see header note).
+NIM_MM="${NIM_MM:-none}"
 
 command -v "$CLANG" >/dev/null || { echo "error: clang not found (set CLANG=...)"; exit 1; }
 command -v wasm-ld-19 >/dev/null || command -v wasm-ld >/dev/null || {
@@ -69,7 +74,7 @@ mkdir -p build
 # tool is missing the command reports failure AFTER all objects are
 # built, and we link the objects directly below — tolerate that step.
 nim c --cc:clang --cpu:wasm32 --os:linux --app:staticlib --threads:off \
-  --mm:none --warningAsError:GcMem:off \
+  --mm:"$NIM_MM" --warningAsError:GcMem:off \
   --path:src \
   --outdir:build --nimcache:"$NIMCACHE" \
   --passC:"--target=wasm32-wasi --sysroot=$SYSROOT -resource-dir $RES -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_SIGNAL" \
