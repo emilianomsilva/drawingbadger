@@ -140,90 +140,93 @@ suite "MCP tool schemas":
     check not ex["inputSchema"].hasKey("required")
 
   test "schema matches the reference server":
-    if not fileExists(getCurrentDir() / ReferenceBinary):
+    if fileExists(getCurrentDir() / ReferenceBinary):
+      let expected = referenceToolsList()
+      let got = toolsSchema()
+      check got.len == expected.len
+      for i in 0..<expected.len:
+        check normalizeBrandJson(got[i]) == expected[i]
+    else:
       skip()
-    let expected = referenceToolsList()
-    let got = toolsSchema()
-    check got.len == expected.len
-    for i in 0..<expected.len:
-      check normalizeBrandJson(got[i]) == expected[i]
 
   test "responses are byte-identical to the reference server":
-    if not fileExists(getCurrentDir() / ReferenceBinary):
+    if fileExists(getCurrentDir() / ReferenceBinary):
+      let input = @[
+        """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}""",
+        """{"jsonrpc":"2.0","id":2,"method":"ping"}""",
+        """{"jsonrpc":"2.0","id":3,"method":"tools/list"}""",
+        """{"jsonrpc":"2.0","method":"notifications/initialized"}""",
+        """{"jsonrpc":"2.0","id":4,"method":"nope"}""",
+      ]
+      let bin = getCurrentDir() / ReferenceBinary
+      var p = startProcess(bin, options = {})
+      for line in input:
+        p.inputStream.write(line & "\n")
+      p.inputStream.close()
+      let output = p.outputStream.readAll()
+      discard p.waitForExit(10_000)
+      p.close()
+      var refLines: seq[string] = @[]
+      for line in output.splitLines():
+        if line.strip.len > 0:
+          refLines.add line
+      var mine: seq[string] = @[]
+      mine.add toJsonString(%*{
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+          "protocolVersion": "2024-11-05",
+          "capabilities": {"tools": {}},
+          "serverInfo": {"name": "drawingbadger-mcp", "version": "0.1.0"},
+        },
+      })
+      mine.add toJsonString(%*{"jsonrpc": "2.0", "id": 2, "result": newJObject()})
+      mine.add toJsonString(%*{"jsonrpc": "2.0", "id": 3, "result": {"tools": toolsSchema()}})
+      mine.add toJsonString(%*{
+        "jsonrpc": "2.0",
+        "id": 4,
+        "error": {"code": -32601, "message": "method not found: nope"},
+      })
+      var mineNorm: seq[string] = @[]
+      for line in mine:
+        mineNorm.add normalizeBrand(line)
+      check mineNorm[0] == refLines[0]
+      check mineNorm[1] == refLines[1]
+      check mineNorm[3] == refLines[3]
+      let mineTools = parseJson(mine[2])["result"]["tools"]
+      let refTools = parseJson(refLines[2])["result"]["tools"]
+      check mineTools.len == refTools.len
+      for i in 0 ..< refTools.len:
+        check normalizeBrandJson(mineTools[i]) == refTools[i]
+    else:
       skip()
-    let input = @[
-      """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}""",
-      """{"jsonrpc":"2.0","id":2,"method":"ping"}""",
-      """{"jsonrpc":"2.0","id":3,"method":"tools/list"}""",
-      """{"jsonrpc":"2.0","method":"notifications/initialized"}""",
-      """{"jsonrpc":"2.0","id":4,"method":"nope"}""",
-    ]
-    let bin = getCurrentDir() / ReferenceBinary
-    var p = startProcess(bin, options = {})
-    for line in input:
-      p.inputStream.write(line & "\n")
-    p.inputStream.close()
-    let output = p.outputStream.readAll()
-    discard p.waitForExit(10_000)
-    p.close()
-    var refLines: seq[string] = @[]
-    for line in output.splitLines():
-      if line.strip.len > 0:
-        refLines.add line
-    var mine: seq[string] = @[]
-    mine.add toJsonString(%*{
-      "jsonrpc": "2.0",
-      "id": 1,
-      "result": {
-        "protocolVersion": "2024-11-05",
-        "capabilities": {"tools": {}},
-        "serverInfo": {"name": "drawingbadger-mcp", "version": "0.1.0"},
-      },
-    })
-    mine.add toJsonString(%*{"jsonrpc": "2.0", "id": 2, "result": newJObject()})
-    mine.add toJsonString(%*{"jsonrpc": "2.0", "id": 3, "result": {"tools": toolsSchema()}})
-    mine.add toJsonString(%*{
-      "jsonrpc": "2.0",
-      "id": 4,
-      "error": {"code": -32601, "message": "method not found: nope"},
-    })
-    var mineNorm: seq[string] = @[]
-    for line in mine:
-      mineNorm.add normalizeBrand(line)
-    check mineNorm[0] == refLines[0]
-    check mineNorm[1] == refLines[1]
-    check mineNorm[3] == refLines[3]
-    let mineTools = parseJson(mine[2])["result"]["tools"]
-    let refTools = parseJson(refLines[2])["result"]["tools"]
-    check mineTools.len == refTools.len
-    for i in 0 ..< refTools.len:
-      check normalizeBrandJson(mineTools[i]) == refTools[i]
 
   test "topic specs match the reference server":
-    if not fileExists(getCurrentDir() / ReferenceBinary):
+    if fileExists(getCurrentDir() / ReferenceBinary):
+      let topics = ["deform", "curves", "uv", "normals", "remesh", "scene", "bogus"]
+      var lines: seq[string] = @[]
+      for i, topic in topics:
+        let req = %*{
+          "jsonrpc": "2.0",
+          "id": i + 1,
+          "method": "tools/call",
+          "params": {"name": "inspect", "arguments": {"topic": topic}},
+        }
+        lines.add $req
+      let responses = runReference(lines)
+      check responses.len == topics.len
+      for i, topic in topics:
+        let content = responses[i]["result"]["content"][0]
+        let expected = content["text"].getStr()
+        var got = ""
+        try:
+          got = specTopic(topic)
+        except CatchableError as e:
+          got = "ERR: " & e.msg
+        # Brand strings intentionally differ after the rename; normalize
+        # them away so the comparison still validates topic content.
+        let gotNorm = got.replace("Drawingbadger", "Sculta").replace(
+          "drawingbadger", "sculta").replace("pure-Nim", "pure-Rust").replace("/.ifc", "").replace(",\"bim\"", "").replace(", assembly", "").replace(", bim", "")
+        check gotNorm == expected
+    else:
       skip()
-    let topics = ["deform", "curves", "uv", "normals", "remesh", "scene", "bogus"]
-    var lines: seq[string] = @[]
-    for i, topic in topics:
-      let req = %*{
-        "jsonrpc": "2.0",
-        "id": i + 1,
-        "method": "tools/call",
-        "params": {"name": "inspect", "arguments": {"topic": topic}},
-      }
-      lines.add $req
-    let responses = runReference(lines)
-    check responses.len == topics.len
-    for i, topic in topics:
-      let content = responses[i]["result"]["content"][0]
-      let expected = content["text"].getStr()
-      var got = ""
-      try:
-        got = specTopic(topic)
-      except CatchableError as e:
-        got = "ERR: " & e.msg
-      # Brand strings intentionally differ after the rename; normalize
-      # them away so the comparison still validates topic content.
-      let gotNorm = got.replace("Drawingbadger", "Sculta").replace(
-        "drawingbadger", "sculta").replace("pure-Nim", "pure-Rust").replace("/.ifc", "").replace(",\"bim\"", "").replace(", assembly", "").replace(", bim", "")
-      check gotNorm == expected

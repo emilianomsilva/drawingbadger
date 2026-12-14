@@ -184,68 +184,69 @@ suite "framing":
 
 suite "jsoncodec differential against serde_json":
   test "parse error messages match the reference server":
-    if not fileExists(getCurrentDir() / ReferenceBinary):
+    if fileExists(getCurrentDir() / ReferenceBinary):
+      let deep = '['.repeat(130) & ']'.repeat(130)
+      let cases = [
+        "{bad}",
+        """{"a":}""",
+        """{"a" 1}""",
+        """{"a":1""",
+        """{"a":1,}""",
+        "[1,2",
+        "[1,2,]",
+        "nul",
+        "nulx",
+        "\"abc",
+        "\"a\\qb\"",
+        "\"a\\u12\"",
+        "01",
+        "1.",
+        "1e",
+        "-",
+        """{"a":1} x""",
+        "[]x",
+        "tru e",
+        "{",
+        "[",
+        """{"a":1 "b":2}""",
+        "1e999",
+        "-1e999",
+        "1.2.3",
+        "0x1",
+        "-x",
+        "\"\\uD800\"",
+        "\"\\uDC00\"",
+        "\"\\uD800\\u0041\"",
+        "\"\\uzzzz\"",
+        "\"a\\uzzzz\"",
+        "\"\\u000z\"",
+        "\"\\uD800\\n\"",
+        "\"\\uD800\\\\\"",
+        "\"a\\u0000b\"",
+        deep,
+      ]
+      let bin = getCurrentDir() / ReferenceBinary
+      for c in cases:
+        # One process per case keeps the reference's (possibly absent) response
+        # unambiguously attributable to its input.
+        var p = startProcess(bin, options = {})
+        p.inputStream.write(c & "\n")
+        p.inputStream.close()
+        let output = p.outputStream.readAll()
+        discard p.waitForExit(10_000)
+        p.close()
+        var referenceMsg = ""
+        for line in output.splitLines():
+          if line.strip.len == 0:
+            continue
+          let node = parseJson(line)
+          if node.hasKey("error"):
+            referenceMsg = node["error"]["message"].getStr()
+        var mine = ""
+        try:
+          discard parseJsonLine(c)
+        except JsonParseError as e:
+          mine = "parse error: " & e.msg
+        check mine == referenceMsg
+    else:
       skip()
-    let deep = '['.repeat(130) & ']'.repeat(130)
-    let cases = [
-      "{bad}",
-      """{"a":}""",
-      """{"a" 1}""",
-      """{"a":1""",
-      """{"a":1,}""",
-      "[1,2",
-      "[1,2,]",
-      "nul",
-      "nulx",
-      "\"abc",
-      "\"a\\qb\"",
-      "\"a\\u12\"",
-      "01",
-      "1.",
-      "1e",
-      "-",
-      """{"a":1} x""",
-      "[]x",
-      "tru e",
-      "{",
-      "[",
-      """{"a":1 "b":2}""",
-      "1e999",
-      "-1e999",
-      "1.2.3",
-      "0x1",
-      "-x",
-      "\"\\uD800\"",
-      "\"\\uDC00\"",
-      "\"\\uD800\\u0041\"",
-      "\"\\uzzzz\"",
-      "\"a\\uzzzz\"",
-      "\"\\u000z\"",
-      "\"\\uD800\\n\"",
-      "\"\\uD800\\\\\"",
-      "\"a\\u0000b\"",
-      deep,
-    ]
-    let bin = getCurrentDir() / ReferenceBinary
-    for c in cases:
-      # One process per case keeps the reference's (possibly absent) response
-      # unambiguously attributable to its input.
-      var p = startProcess(bin, options = {})
-      p.inputStream.write(c & "\n")
-      p.inputStream.close()
-      let output = p.outputStream.readAll()
-      discard p.waitForExit(10_000)
-      p.close()
-      var referenceMsg = ""
-      for line in output.splitLines():
-        if line.strip.len == 0:
-          continue
-        let node = parseJson(line)
-        if node.hasKey("error"):
-          referenceMsg = node["error"]["message"].getStr()
-      var mine = ""
-      try:
-        discard parseJsonLine(c)
-      except JsonParseError as e:
-        mine = "parse error: " & e.msg
-      check mine == referenceMsg

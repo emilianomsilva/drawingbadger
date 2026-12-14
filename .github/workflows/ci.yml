@@ -32,6 +32,18 @@ jobs:
           key: nim-${{ runner.os }}-${{ hashFiles('src/**/*.nim', 'config.nims', 'tests/**/*.nim') }}
           restore-keys: |
             nim-${{ runner.os }}-
+      - name: Cache the Rust oracle build
+        uses: actions/cache@v4
+        with:
+          path: references/sculta-main/target
+          key: oracle-v0.4.6-${{ runner.os }}
+      - name: Fetch + build the Rust oracle (differential suites need it)
+        run: |
+          if [ ! -x references/sculta-main/target/release/sculta-mcp ]; then
+            git clone --depth 1 --branch v0.4.6 \
+              https://github.com/wrong-nebula/sculta.git references/sculta-main
+            cargo build --release --manifest-path references/sculta-main/Cargo.toml
+          fi
       - name: Run every suite (TEST_JOBS=4)
         run: nimble test
         env:

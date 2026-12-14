@@ -567,14 +567,17 @@ suite "MCP regressions":
     let ro = dir / "ro"
     createDir(ro)
     setFilePermissions(ro, {fpUserRead, fpUserExec})
+    var wroteThrough = false
     try:
       writeFile(ro / "probe.txt", "x")
-      skip() # running as root: permission bits do not block writes
+      wroteThrough = true
     except IOError:
       let denied = st.call(6, "export", %*{"path": ro / "y.stl"})
       check denied.toolText ==
         "ERR: operation failed: create " & (ro / "y.stl") &
         ": Permission denied (os error 13)"
+    if wroteThrough:
+      skip() # running as root: permission bits do not block writes
     setFilePermissions(ro, {fpUserRead, fpUserWrite, fpUserExec})
 
   test "export error prefix is never doubled":
