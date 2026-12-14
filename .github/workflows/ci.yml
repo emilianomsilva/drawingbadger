@@ -18,6 +18,7 @@ jobs:
       - name: Install Nim 2.4.2 via choosenim
         run: |
           curl -sSf https://nim-lang.org/choosenim/init.sh | sh -s -- -y
+          export PATH="$HOME/.nimble/bin:$PATH"
           echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
           choosenim update 2.4.2
           nim --version
@@ -45,6 +46,7 @@ jobs:
       - name: Install Nim 2.4.2 via choosenim
         run: |
           curl -sSf https://nim-lang.org/choosenim/init.sh | sh -s -- -y
+          export PATH="$HOME/.nimble/bin:$PATH"
           echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
           choosenim update 2.4.2
       - name: Build release binaries
@@ -62,6 +64,7 @@ jobs:
       - name: Install Nim 2.4.2 via choosenim
         run: |
           curl -sSf https://nim-lang.org/choosenim/init.sh | sh -s -- -y
+          export PATH="$HOME/.nimble/bin:$PATH"
           echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
           choosenim update 2.4.2
       - name: Install wasm toolchain
@@ -88,6 +91,7 @@ jobs:
       - name: Install Nim 2.4.2 via choosenim
         run: |
           curl -sSf https://nim-lang.org/choosenim/init.sh | sh -s -- -y
+          export PATH="$HOME/.nimble/bin:$PATH"
           echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
           choosenim update 2.4.2
       - name: Fetch the Rust oracle (vendored locally, gitignored)
