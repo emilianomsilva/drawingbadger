@@ -6,6 +6,8 @@
 #   clang-19 (or newer clang with a wasm32 target), lld-19 (wasm-ld-19),
 #   wasi-libc, libclang-rt-19-dev-wasm32 (wasm32 compiler-rt builtins).
 #   e.g. sudo apt-get install -y clang-19 lld-19 wasi-libc libclang-rt-19-dev-wasm32
+# A wasi-sdk release tarball (clang + wasm-ld + share/wasi-sysroot) also
+# works via the overrides below; verified with wasi-sdk 24 (clang 18.1.2).
 #
 # Overrides (for non-system installs, e.g. debs extracted to a prefix):
 #   CLANG               clang binary            (default: clang)

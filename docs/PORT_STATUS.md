@@ -157,6 +157,9 @@ Development/test builds keep Nim's debug profile on purpose.
   `drawingbadger-print`, `drawingbadger-server`, `drawingbadger-cad`) build clean under the
   strict profile and answer real requests (eval, MCP initialize/tools/
   eval interactively, HTTP `/health` + `/v1/eval`).
-- Wasm: `scripts/build_wasm.sh` produces `build/drawingbadger.wasm`;
-  `node tools/wasm_host_test.js build/drawingbadger.wasm` drives the full
-  alloc/session/eval/inspect/export flow through the C ABI.
+- Wasm: `scripts/build_wasm.sh` produces `build/drawingbadger.wasm`
+  (31 `drawingbadger_*` exports, incl. session solve/fuse); `node
+  tools/wasm_host_test.js build/drawingbadger.wasm` drives the full
+  alloc/session/eval/inspect/export flow through the C ABI. Re-verified
+  2026-12-14 with a wasi-sdk 24 tarball (clang 18.1.2 + wasm-ld) via the
+  `CLANG`/`WASI_SYSROOT` overrides; the artifact itself is gitignored.
