@@ -247,6 +247,26 @@ suite "MCP staleness":
     check not q.isToolError
     check st.session.revision == rev
 
+  test "critique cache follows revision and resets with the scene":
+    var st = newServerState()
+    let bad = st.call(1, "eval", %*{
+      "code": "a = box(2,2,2)\nb = box(2,2,2, at=(1,0,0))"})
+    check not bad.isToolError
+    check bad.toolText.contains("lint[WARN|PART_INTERSECTION]")
+    # A read-only eval at the same revision reuses the cached critique.
+    let again = st.call(2, "eval", %*{"code": "a"})
+    check again.toolText.contains("lint[WARN|PART_INTERSECTION]")
+    let lint = st.call(3, "inspect", %*{"lint": true})
+    check lint.toolText.contains("PART_INTERSECTION")
+    # Moving b apart bumps the revision; the stale finding must vanish.
+    let fixed = st.call(4, "eval", %*{"code": "b = box(2,2,2, at=(5,0,0))"})
+    check not fixed.toolText.contains("PART_INTERSECTION")
+    # Reset restarts revision at 0: a clean scene at a previously cached
+    # revision must not inherit the old critique.
+    discard st.call(5, "tx", %*{"action": "reset"})
+    let clean = st.call(6, "eval", %*{"code": "a = box(1,1,1)"})
+    check not clean.toolText.contains("PART_INTERSECTION")
+
 suite "MCP export":
   test "eval out exports in the same call":
     let dir = tempDir()

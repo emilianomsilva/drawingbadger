@@ -35,6 +35,12 @@ type
     ## language scene only keeps the instance transforms, so this recovers the
     ## prototype for kernel exports/lint (cleared on rollback/undo/reset).
     instanceProtos: Table[string, PolyMesh]
+    ## Single-entry lint cache keyed by scene revision. Lint opts are the
+    ## constant `defaultLintOptions()` and neither `critique` nor the
+    ## inspect lint report takes request params, so revision is the whole
+    ## key. Cleared on reset, where revision restarts at 0.
+    cachedLintRev: Option[uint64]
+    cachedLint: LintReport
 
 # ---------------------------------------------------------------------------
 # Construction, revision and staleness
@@ -60,6 +66,8 @@ proc newSession*(roots: seq[string] = @[]): Session =
     lastExported: none(uint64),
     roots: canonicalRoots(roots),
     instanceProtos: initTable[string, PolyMesh](),
+    cachedLintRev: none(uint64),
+    cachedLint: LintReport(clean: true, findings: @[], contacts: @[]),
   )
   # Like `main`: the scene itself carries the limit so `load()` inside eval
   # is confined, not just MCP `out`/`path` arguments.
@@ -277,11 +285,21 @@ proc observeWithSync(s: Session, prev: Option[OrderedTable[string, MeshInvariant
 
 ## Full Layer A report (per-part, self-intersection, instances and the
 ## pairwise assembly contact graph) from the kernel scene.
-proc lintScene(s: Session): LintReport =
-  coreScene.lint(s.toCoreScene(), defaultLintOptions())
+proc lintScene(s: var Session): LintReport =
+  ## Revision-keyed cache: every critique-relevant scene mutation bumps
+  ## `scene.revision` (part/instance writes, consumed flags only change
+  ## alongside a part write, solve/fuse bump when they touch geometry),
+  ## and tx undo/rollback bump it too, so a matching revision means the
+  ## mirrored core scene would lint identically. Transaction abort
+  ## restores both state and revision together, preserving that meaning.
+  if s.cachedLintRev.isSome and s.cachedLintRev.get == s.scene.revision:
+    return s.cachedLint
+  result = coreScene.lint(s.toCoreScene(), defaultLintOptions())
+  s.cachedLintRev = some(s.scene.revision)
+  s.cachedLint = result
 
 ## Auto-lint critique appended to `eval` (zero tokens when clean).
-proc critique(s: Session): Option[string] =
+proc critique(s: var Session): Option[string] =
   critiqueText(lintScene(s))
 
 proc observePart(s: Session, name: string): string =
@@ -969,6 +987,7 @@ proc handleTx(s: var Session, args: JsonNode): ToolResult =
     s.scene.fsImportRoots = s.roots
     s.scene.allowFsImport = allowFsImport
     s.instanceProtos.clear()
+    s.cachedLintRev = none(uint64)
     s.lastRendered = none(uint64)
     s.lastExported = none(uint64)
     toolOk("OK scene reset")
