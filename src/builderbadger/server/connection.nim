@@ -159,12 +159,11 @@ proc handleConnectionInner(fd: cint, workers: int) =
       plainErrorResponse(408, "Request Timeout",
         "request body read timeout").writeTo(fd)
       return
-    let (chunk, kind) = reader.readSome(contentLen - readTotal, rem)
+    let (n, kind) = reader.readSomeInto(body, readTotal,
+      contentLen - readTotal, rem)
     case kind
     of brkData:
-      for i, ch in chunk:
-        body[readTotal + i] = byte(ord(ch))
-      readTotal += chunk.len
+      readTotal += n
     of brkEof, brkIo:
       plainErrorResponse(400, "Bad Request",
         "incomplete request body").writeTo(fd)

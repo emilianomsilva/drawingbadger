@@ -95,7 +95,7 @@ proc pollFd(fd: cint, events: cint, timeoutMs: int): int =
   else:
     0
 
-proc initConnReader*(fd: cint, chunkSize: int = 8192): ConnReader =
+proc initConnReader*(fd: cint, chunkSize: int = 65536): ConnReader =
   ConnReader(fd: fd, buf: "", pos: 0, eofSeen: false,
     chunkSize: max(1, chunkSize))
 
@@ -103,11 +103,16 @@ proc available(r: ConnReader): int =
   r.buf.len - r.pos
 
 proc compact(r: var ConnReader) =
+  ## Drop the consumed prefix in place (no fresh string allocation):
+  ## shift the unconsumed remainder to the front with one `copyMem`,
+  ## or just truncate when everything was consumed.
   if r.pos > 0:
     if r.pos >= r.buf.len:
-      r.buf = ""
+      r.buf.setLen(0)
     else:
-      r.buf = r.buf[r.pos..^1]
+      copyMem(addr r.buf[0], addr r.buf[r.pos], r.buf.len - r.pos)
+      let restLen = r.buf.len - r.pos
+      r.buf.setLen(restLen)
     r.pos = 0
 
 ## Pull one chunk from the socket into the buffer. `timeoutMs` is the
@@ -116,19 +121,22 @@ proc compact(r: var ConnReader) =
 proc fillOnce(r: var ConnReader, timeoutMs: int): FillOutcome =
   if r.eofSeen:
     return foEof
+  r.compact()
   while true:
     let ready = pollFd(r.fd, POLLIN, timeoutMs)
     if ready == 0:
       return foTimeout
     if ready < 0:
       return foIo
-    var chunk = newString(r.chunkSize)
-    let n = int(recv(SocketHandle(r.fd), addr(chunk[0]), chunk.len, 0))
+    # Receive straight into the tail of the reader buffer: no temporary
+    # chunk string and no `add` copy of the freshly received bytes.
+    let oldLen = r.buf.len
+    r.buf.setLen(oldLen + r.chunkSize)
+    let n = int(recv(SocketHandle(r.fd), addr r.buf[oldLen], r.chunkSize, 0))
     if n > 0:
-      chunk.setLen(n)
-      r.compact()
-      r.buf.add chunk
+      r.buf.setLen(oldLen + n)
       return foData
+    r.buf.setLen(oldLen)
     if n == 0:
       r.eofSeen = true
       return foEof
@@ -159,12 +167,15 @@ proc readLineLimited*(r: var ConnReader, maxBytes: int,
           return ("", some(rleIo))
       else:
         break
-    let avail = r.buf[r.pos..^1]
-    let nlPos = avail.find('\n')
-    let take = if nlPos >= 0: nlPos + 1 else: avail.len
+    # Search and slice in place: the old code first copied the whole
+    # unconsumed buffer (`r.buf[r.pos..^1]`) on every iteration, then
+    # copied the line out of that copy.
+    let nlPos = r.buf.find('\n', r.pos)
+    let take = if nlPos >= 0: nlPos - r.pos + 1 else: r.available
     if raw.len + take > maxBytes:
       return ("", some(rleTooLong))
-    raw.add avail[0..<take]
+    if take > 0:
+      raw.add r.buf[r.pos..<r.pos + take]
     r.pos += take
     if nlPos >= 0:
       break
@@ -235,7 +246,32 @@ proc readSome*(r: var ConnReader, maxBytes: int,
   let take = min(r.available, maxBytes)
   result = (r.buf[r.pos..<r.pos + take], brkData)
   r.pos += take
-  r.compact()
+  # No eager compaction: the remainder stays buffered at `pos` and the
+  # next `fillOnce` compacts in place (or truncates once drained).
+
+## Read up to `maxBytes` directly into `dest[destPos..<destPos+n]`,
+## with the same semantics as `readSome` but no intermediate string:
+## buffered bytes are `copyMem`-copied into the caller's preallocated
+## body buffer. `destPos + n <= dest.len` must hold for the bytes taken.
+proc readSomeInto*(r: var ConnReader, dest: var seq[byte], destPos: int,
+    maxBytes: int, timeoutMs: int): tuple[n: int, kind: BodyReadKind] =
+  if r.available == 0 and not r.eofSeen:
+    case r.fillOnce(timeoutMs)
+    of foData:
+      discard
+    of foEof:
+      return (0, brkEof)
+    of foTimeout:
+      return (0, brkTimeout)
+    of foIo:
+      return (0, brkIo)
+  if r.available == 0:
+    return (0, brkEof)
+  let take = min(r.available, maxBytes)
+  if take > 0:
+    copyMem(addr dest[destPos], addr r.buf[r.pos], take)
+    r.pos += take
+  (take, brkData)
 
 ## Milliseconds left until `deadline`; 0 when already past it (the
 ## reference's `apply_remaining_deadline` returning false).

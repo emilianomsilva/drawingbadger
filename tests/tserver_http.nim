@@ -104,6 +104,31 @@ suite "server http":
       check err == none(ReadLineError)
       check line == ""
 
+  test "read_some_into_preserves_buffered_body_across_fills":
+    # Body bytes already buffered behind the header line must survive
+    # the header/body boundary, and bytes arriving in later fills must
+    # land at the right offset (tiny chunks force many fills).
+    let pair = tcpPair()
+    defer: pair[0].close()
+    defer: pair[1].close()
+    sendAll(pair[0], "first\r\n0123456789")
+    var reader = initConnReader(serverFd(pair), chunkSize = 2)
+    let (line, err) = readLineLimited(reader, 1024, 3000)
+    check err == none(ReadLineError)
+    check line == "first\r\n"
+    var body = newSeq[byte](10)
+    var total = 0
+    var guard = 0
+    while total < body.len:
+      let (n, kind) = readSomeInto(reader, body, total,
+        body.len - total, 3000)
+      check kind == brkData
+      check n > 0
+      total += n
+      inc guard
+      check guard < 100
+    check stringOf(body) == "0123456789"
+
   test "content_type_for_matches_reference":
     check contentTypeFor("glb") == "model/gltf-binary"
     check contentTypeFor("obj") == "text/plain; charset=utf-8"
