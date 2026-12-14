@@ -125,17 +125,56 @@ func summary*(r: SectionReport, name: string): string =
 type FastTri = object
   v: array[3, Vec3]
   aabb: Aabb
+  ## Unnormalized face normal `(v[1] - v[0]) x (v[2] - v[0])` and its squared
+  ## length. Left zero by `meshTris`; filled once by `prepareSurfacesImpl`
+  ## for reuse across the many triangle pairs `surfacesCross` tests.
+  nrm: Vec3
+  nrmSq: float
 
 func meshTris(m: PolyMesh): seq[FastTri] =
+  var cap = 0
+  for f in m.faces:
+    cap += f.verts.len
+  result = newSeqOfCap[FastTri](cap)
+  template addTri(a, b, c: int) =
+    let va = m.verts[a]
+    let vb = m.verts[b]
+    let vc = m.verts[c]
+    result.add(FastTri(
+      v: [va, vb, vc],
+      aabb: Aabb(min: va.min(vb).min(vc), max: va.max(vb).max(vc)),
+    ))
   for fi in 0..<m.faces.len:
-    for tri in m.triangulateFace(fi):
-      let va = m.verts[tri[0]]
-      let vb = m.verts[tri[1]]
-      let vc = m.verts[tri[2]]
-      result.add(FastTri(
-        v: [va, vb, vc],
-        aabb: Aabb(min: va.min(vb).min(vc), max: va.max(vb).max(vc)),
-      ))
+    let fv = m.faces[fi].verts
+    if fv.len == 3:
+      # Same single triangle `triangulateFace` returns, minus its seq.
+      addTri(fv[0], fv[1], fv[2])
+    elif fv.len == 4:
+      # Quad diagonal choice mirrored from `triangulateFace` (identical
+      # arithmetic and emitted order), written straight into `result`
+      # instead of an intermediate seq allocation per face.
+      let v0 = m.verts[fv[0]]
+      let v1 = m.verts[fv[1]]
+      let v2 = m.verts[fv[2]]
+      let v3 = m.verts[fv[3]]
+      let normal = m.faceNormal(fi)
+      let split02Ok = (v1 - v0).cross(v2 - v0).dot(normal) >= 0.0 and
+        (v2 - v0).cross(v3 - v0).dot(normal) >= 0.0
+      let split13Ok = (v2 - v1).cross(v3 - v1).dot(normal) >= 0.0 and
+        (v3 - v1).cross(v0 - v1).dot(normal) >= 0.0
+      let use02 =
+        if split02Ok and not split13Ok: true
+        elif not split02Ok and split13Ok: false
+        else: (v0 - v2).lenSq() <= (v1 - v3).lenSq()
+      if use02:
+        addTri(fv[0], fv[1], fv[2])
+        addTri(fv[0], fv[2], fv[3])
+      else:
+        addTri(fv[1], fv[2], fv[3])
+        addTri(fv[1], fv[3], fv[0])
+    else:
+      for tri in m.triangulateFace(fi):
+        addTri(tri[0], tri[1], tri[2])
 
 func aabbDistSq(a, b: Aabb): float =
   let dx = fmax(fmax(a.min.x - b.max.x, b.min.x - a.max.x), 0.0)
@@ -659,21 +698,220 @@ func sameOrientedCoplanarOverlap(t1, t2: array[3, Vec3]): bool =
 ## Flush contact, shared vertices/edges and same-plane opposite-facing
 ## faces do not count. This is the exact predicate the assembly MTV
 ## search uses instead of the scale-tolerance contact classifier.
-proc surfacesCross*(a, b: PolyMesh): bool =
-  let trisA = meshTris(a)
-  let trisB = meshTris(b)
-  if trisA.len == 0 or trisB.len == 0:
+##
+## The pair tests below keep that predicate bit-for-bit on finite meshes:
+## every early-out is a necessary condition for a proper crossing (whole-
+## mesh or per-triangle AABB disjointness, face-plane straddle, puncture
+## inside the face AABB, near-parallel/coplanar normals for the slab
+## test), and inputs those cuts cannot decide (NaN heights, degenerate
+## normals) fall through to the original `strictPiercingPoint` /
+## `sameOrientedCoplanarOverlap` arithmetic.
+
+func aabbDisjoint(a, b: Aabb): bool =
+  a.isValid and b.isValid and
+    (a.max.x < b.min.x or b.max.x < a.min.x or
+     a.max.y < b.min.y or b.max.y < a.min.y or
+     a.max.z < b.min.z or b.max.z < a.min.z)
+
+func aabbOverlap(a, b: Aabb): bool =
+  a.min.x <= b.max.x and b.min.x <= a.max.x and
+    a.min.y <= b.max.y and b.min.y <= a.max.y and
+    a.min.z <= b.max.z and b.min.z <= a.max.z
+
+func vertsAllFinite(m: PolyMesh): bool =
+  for v in m.verts:
+    if not v.isFinite:
+      return false
+  true
+
+func strictPiercesFast(
+    edges, face: array[3, Vec3], faceNrm: Vec3, faceAabb: Aabb): bool =
+  ## Bool form of `strictPiercingPoint` reusing the precomputed face
+  ## normal: no crossing exists unless the edge triangle straddles the
+  ## face plane, and the puncture cannot be inside the face unless it
+  ## lies in the face AABB. Same lerp and inside-test arithmetic.
+  var heights: array[3, float]
+  for i in 0..2:
+    heights[i] = (edges[i] - face[0]).dot(faceNrm)
+  if heights[0] != heights[0] or heights[1] != heights[1] or
+      heights[2] != heights[2]:
+    return strictPiercingPoint(edges, face).isSome
+  var hasNeg = false
+  var hasPos = false
+  for h in heights:
+    if h < 0.0:
+      hasNeg = true
+    elif h > 0.0:
+      hasPos = true
+  if not (hasNeg and hasPos):
     return false
-  let bvhB = buildSpatial(trisB)
-  for ta in trisA:
-    for bi in bvhB.queryOverlap(ta.aabb):
-      let tb = trisB[int(bi)]
-      if strictPiercingPoint(ta.v, tb.v).isSome or
-          strictPiercingPoint(tb.v, ta.v).isSome:
-        return true
-      if sameOrientedCoplanarOverlap(ta.v, tb.v):
+  for i in 0..2:
+    let j = (i + 1) mod 3
+    let (a, b) = (heights[i], heights[j])
+    if a == b or fmin(a, b) >= 0.0 or fmax(a, b) <= 0.0:
+      continue
+    let p = lerp(edges[i], edges[j], a / (a - b))
+    if p.x < faceAabb.min.x or p.x > faceAabb.max.x or
+        p.y < faceAabb.min.y or p.y > faceAabb.max.y or
+        p.z < faceAabb.min.z or p.z > faceAabb.max.z:
+      continue
+    var inside = true
+    for k in 0..2:
+      let edge = face[(k + 1) mod 3] - face[k]
+      if edge.cross(p - face[k]).dot(faceNrm) <= 0.0:
+        inside = false
+        break
+    if inside:
+      return true
+  false
+
+func manhattan3(v: Vec3): float =
+  ## Upper bound on `v.len` without a square root.
+  abs(v.x) + abs(v.y) + abs(v.z)
+
+func coplanarPossible(ta, tb: FastTri): bool =
+  ## Necessary condition for `sameOrientedCoplanarOverlap(ta.v, tb.v)`:
+  ## the normals must be same-direction near-parallel and `tb[0]` must lie
+  ## in `ta`'s plane within the original tolerance. Checked with the
+  ## precomputed unnormalized normals (no square-root normalization or
+  ## edge lengths on the common non-parallel path); the thresholds carry
+  ## orders of magnitude of margin over the rounding difference between
+  ## the two formulations, and undecidable (NaN/degenerate) cases fall
+  ## through to the original test. The Manhattan edge bound covers all
+  ## four origin edges, so it dominates the original `edgeScale` in
+  ## either argument order.
+  let d = ta.nrm.dot(tb.nrm)
+  if d != d:
+    return true
+  if d <= 0.0:
+    return false
+  let denom = ta.nrmSq * tb.nrmSq
+  if denom <= 0.0:
+    return true
+  let cosSq = (d * d) / denom
+  if cosSq != cosSq:
+    return true
+  if cosSq < 1.0 - 4e-9:
+    return false
+  let ub = max(manhattan3(ta.v[1] - ta.v[0]),
+    max(manhattan3(ta.v[2] - ta.v[0]),
+      max(manhattan3(tb.v[1] - tb.v[0]), manhattan3(tb.v[2] - tb.v[0]))))
+  let distN = abs((tb.v[0] - ta.v[0]).dot(ta.nrm))
+  if ub != ub or distN != distN:
+    return true
+  distN <= 1e-9 * max(ub, 1e-12) * sqrt(ta.nrmSq) * (1.0 + 1e-3)
+
+func triPairCrosses(ta, tb: FastTri): bool =
+  if ta.aabb.isValid and tb.aabb.isValid and not aabbOverlap(ta.aabb, tb.aabb):
+    return false
+  if strictPiercesFast(ta.v, tb.v, tb.nrm, tb.aabb) or
+      strictPiercesFast(tb.v, ta.v, ta.nrm, ta.aabb):
+    return true
+  coplanarPossible(ta, tb) and sameOrientedCoplanarOverlap(ta.v, tb.v)
+
+proc surfacesCrossBrute(a, b: seq[FastTri]): bool =
+  for ta in a:
+    for tb in b:
+      if triPairCrosses(ta, tb):
         return true
   false
+
+proc surfacesCrossViaBvh(
+    outer, inner: seq[FastTri], bvh: SpatialBvh, swapped: bool): bool =
+  ## Query `outer` triangles against `inner`'s BVH. `swapped` keeps the
+  ## `(aTri, bTri)` argument order of `triPairCrosses` when the outer
+  ## loop runs over `b`'s triangles.
+  for t in outer:
+    for ii in bvh.queryOverlap(t.aabb):
+      let other = inner[int(ii)]
+      if (if swapped: triPairCrosses(other, t) else: triPairCrosses(t, other)):
+        return true
+  false
+
+## Triangle-pair count at or below which the brute-force pair loop beats
+## BVH queries (which allocate a candidate buffer per outer triangle).
+## Above it the prepared BVH path is used when one is available.
+const surfacesCrossBrutePairLimit = 2048
+
+type
+  ## Reusable triangulated form of a mesh for repeated surface-crossing
+  ## queries: triangles with precomputed normals, their union bounds,
+  ## and a BVH for larger meshes (above 24 triangles, the threshold the
+  ## clearance queries already use; smaller meshes take the brute-force
+  ## pair loop, which beats BVH queries there). Prepare once, query many
+  ## times.
+  PreparedMesh* = object
+    tris: seq[FastTri]
+    bvh: SpatialBvh
+    bounds: Aabb
+    hasBvh: bool
+    finiteVerts: bool
+
+proc prepareSurfacesImpl(m: PolyMesh, buildBvh: bool): PreparedMesh =
+  result.tris = meshTris(m)
+  result.bounds = emptyAabb()
+  result.finiteVerts = true
+  for t in mitems(result.tris):
+    t.nrm = (t.v[1] - t.v[0]).cross(t.v[2] - t.v[0])
+    t.nrmSq = t.nrm.lenSq
+    result.bounds.min = result.bounds.min.min(t.aabb.min)
+    result.bounds.max = result.bounds.max.max(t.aabb.max)
+    for v in t.v:
+      if not v.isFinite:
+        result.finiteVerts = false
+  if buildBvh and result.tris.len > 24:
+    result.bvh = buildSpatial(result.tris)
+    result.hasBvh = true
+
+proc prepareSurfaces*(m: PolyMesh): PreparedMesh =
+  ## Triangulate `m` once (triangles, face normals, union bounds, BVH)
+  ## for repeated `surfacesCrossPrepared` queries. Do not mutate `m`
+  ## afterwards; prepare a fresh value after moving it.
+  prepareSurfacesImpl(m, true)
+
+proc surfacesCrossPrepared*(a, b: PreparedMesh): bool =
+  ## `surfacesCross` on prepared meshes: reuses their triangulations,
+  ## normals, bounds reject, and BVHs instead of rebuilding them on
+  ## every call. Small pair counts take the brute-force loop; larger
+  ## ones query the smaller side against the other side's BVH.
+  if a.tris.len == 0 or b.tris.len == 0:
+    return false
+  if a.finiteVerts and b.finiteVerts and aabbDisjoint(a.bounds, b.bounds):
+    return false
+  if float(a.tris.len) * float(b.tris.len) <=
+      float(surfacesCrossBrutePairLimit):
+    return surfacesCrossBrute(a.tris, b.tris)
+  if a.tris.len <= b.tris.len:
+    if b.hasBvh:
+      return surfacesCrossViaBvh(a.tris, b.tris, b.bvh, false)
+    if a.hasBvh:
+      return surfacesCrossViaBvh(b.tris, a.tris, a.bvh, true)
+  else:
+    if a.hasBvh:
+      return surfacesCrossViaBvh(b.tris, a.tris, a.bvh, true)
+    if b.hasBvh:
+      return surfacesCrossViaBvh(a.tris, b.tris, b.bvh, false)
+  surfacesCrossBrute(a.tris, b.tris)
+
+func approxTriCount(m: PolyMesh): int =
+  ## Upper-bound triangulation size (`n - 2` per face); only used to
+  ## decide whether a one-shot query needs a BVH at all.
+  for f in m.faces:
+    if f.verts.len > 2:
+      result += f.verts.len - 2
+
+proc surfacesCross*(a, b: PolyMesh): bool =
+  ## One-shot form of `surfacesCrossPrepared`: disjoint whole-mesh
+  ## AABBs (the common separated case in MTV bisection) return before
+  ## any triangulation, and small meshes skip the BVH build entirely.
+  let bba = a.aabb()
+  let bbb = b.aabb()
+  if aabbDisjoint(bba, bbb) and vertsAllFinite(a) and vertsAllFinite(b):
+    return false
+  let buildBvh = float(approxTriCount(a)) * float(approxTriCount(b)) >
+    float(surfacesCrossBrutePairLimit)
+  surfacesCrossPrepared(
+    prepareSurfacesImpl(a, buildBvh), prepareSurfacesImpl(b, buildBvh))
 
 ## Classify pairwise contact using a scale-invariant grazing ratio and
 ## deep-penetration vs flush-contact disambiguation.

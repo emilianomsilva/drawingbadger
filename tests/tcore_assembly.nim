@@ -58,6 +58,23 @@ suite "assembly contact info":
     check not surfacesCross(a, slab(0.0))
     check not surfacesCross(a, slab(1e-9))
 
+  test "surfaces_cross_prepared_matches_direct_predicate":
+    let a = unitBox(1, vec3(0.0, 0.0, 0.0))
+    proc poke(dx: float): PolyMesh =
+      result = makeBox(0.1, 0.2, 0.2, 2)
+      result.translate(vec3(0.55 + dx, 0.0, 0.0))
+    let preparedA = prepareSurfaces(a)
+    for dx in [-1e-5, 0.0, 1e-5]:
+      check surfacesCrossPrepared(preparedA, prepareSurfaces(poke(dx))) ==
+        surfacesCross(a, poke(dx))
+    # Coplanar slab overlap, exact flush, and far-disjoint pairs.
+    check surfacesCrossPrepared(preparedA,
+      prepareSurfaces(unitBox(2, vec3(1.0 - 1e-9, 0.0, 0.0))))
+    check not surfacesCrossPrepared(preparedA,
+      prepareSurfaces(unitBox(2, vec3(1.0, 0.0, 0.0))))
+    check not surfacesCrossPrepared(preparedA,
+      prepareSurfaces(unitBox(2, vec3(3.0, 0.0, 0.0))))
+
   test "mtv_is_exact_to_float_precision_without_axis_direction":
     var a = makeBox(1.0, 1.0, 1.0, 1)
     var b = makeBox(1.0, 1.0, 1.0, 2)
