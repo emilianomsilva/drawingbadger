@@ -50,11 +50,32 @@ type
     warnings*: seq[string]
     text*: string
 
+  ## Snapshot part entry. `meshRef` is shared with the scene's copy-on-write
+  ## shadow (see `LangScene.partMeshRefs`); refs are never mutated in place,
+  ## a mesh change replaces the ref, so snapshots stay independent. Matches
+  ## core `Scene`'s `CachedPart` pattern (`core/scene.nim`), adapted here
+  ## because the public `PartEntry.mesh`/`LangScene.parts` types are plain
+  ## values used across the lang/mcp/server layers.
+  SnapPart = object
+    meshRef: ref PolyMesh
+    inv: MeshInvariants
+    overlapCache: Option[OverlapCheck]
+    selfIxCache: Option[OverlapCheck]
+
+  SnapInstance = object
+    name: string
+    meshRef: ref PolyMesh
+    trs: Trs
+    group: Option[string]
+
+  SnapInstSet = object
+    entries: seq[SnapInstance]
+
   SceneSnapshot = object
-    parts: OrderedTable[string, PartEntry]
+    parts: OrderedTable[string, SnapPart]
     partGroups: Table[string, string]
     partAttrs: Table[string, Table[string, string]]
-    instances: Table[string, seq[SceneInstance]]
+    instances: Table[string, SnapInstSet]
     scalars: Table[string, float]
     consumed: seq[string]
     lastModified: Option[string]
@@ -106,6 +127,16 @@ type
     currentStmtLine*: int
     currentOpText*: Option[string]
     history: SceneHistory
+    ## Copy-on-write mesh shadows for cheap snapshots: ref to a copy of the
+    ## part/instance mesh as of the last `capture`. A missing entry means
+    ## "dirty" (mesh changed since; rebuilt from the live table at the next
+    ## capture). Every in-place mesh mutation in this module deletes the
+    ## shadow entry; `capture` also reconciles shadow keys against the live
+    ## tables so external key add/remove (e.g. compact `parts.del`) cannot
+    ## resurrect stale meshes. Replacing a whole entry via direct public
+    ## field assignment bypasses this and must go through `setPart` instead.
+    partMeshRefs: Table[string, ref PolyMesh]
+    instMeshRefs: Table[(string, string), ref PolyMesh]
 
 # ---------------------------------------------------------------------------
 # Formatting helpers (Rust's `{:e}` style)
@@ -172,6 +203,8 @@ proc newLangScene*(): LangScene =
     currentStmtLine: 0,
     currentOpText: none(string),
     history: SceneHistory(snapshots: initTable[string, SceneSnapshot](), undoStack: @[]),
+    partMeshRefs: initTable[string, ref PolyMesh](),
+    instMeshRefs: initTable[(string, string), ref PolyMesh](),
   )
 
 proc nextOp*(s: LangScene): uint32 =
@@ -211,6 +244,22 @@ func syncStatus*(s: LangScene, onlyIfStale: bool): Option[string] =
     else: label & "=r" & $rev.get & "(stale)"
   some("sync: rev=r" & $s.revision & " " & fmtSlot("render", s.lastRenderedRevision) &
     " " & fmtSlot("export", s.lastExportedRevision))
+
+## Drop a part's copy-on-write mesh shadow; the next `capture` rebuilds it
+## from the live table (one deep copy per changed mesh, not per snapshot).
+proc shadowDelPart(s: LangScene, name: string) =
+  s.partMeshRefs.del(name)
+
+proc shadowDelInst(s: LangScene, setName, instName: string) =
+  s.instMeshRefs.del((setName, instName))
+
+proc shadowDelInstSet(s: LangScene, setName: string) =
+  var stale: seq[(string, string)] = @[]
+  for k in s.instMeshRefs.keys:
+    if k[0] == setName:
+      stale.add k
+  for k in stale:
+    s.instMeshRefs.del(k)
 
 # ---------------------------------------------------------------------------
 # Consumed operands
@@ -360,6 +409,7 @@ proc setPart*(s: LangScene, name: string, meshIn: PolyMesh): MeshInvariants =
   if s.parts.hasKey(name):
     s.parts.del(name)
   s.parts[name] = PartEntry(mesh: m, inv: inv)
+  s.shadowDelPart(name)
   inc s.revision
   inv
 
@@ -435,6 +485,8 @@ proc removePart*(s: LangScene, name: string) =
   let removedInst = s.instances.hasKey(name)
   if removedInst:
     s.instances.del(name)
+    s.shadowDelInstSet(name)
+  s.shadowDelPart(name)
   s.partGroups.del(name)
   s.partAttrs.del(name)
   s.unmarkConsumed(name)
@@ -486,6 +538,7 @@ proc addInstances*(
       trs: trs,
       group: cleanGroup)
   s.instances[name] = entries
+  s.shadowDelInstSet(name)
   inc s.revision
   transforms.len
 
@@ -576,6 +629,7 @@ proc solveSceneCollisions*(s: LangScene, opts: SolveOptions,
           entry.inv = compute(entry.mesh)
           entry.overlapCache = none(OverlapCheck)
           entry.selfIxCache = none(OverlapCheck)
+          s.shadowDelPart(partName)
     else:
       let (setName, idx) = instRef[i]
       var tr = s.instances[setName][idx].trs
@@ -603,6 +657,7 @@ proc removeInstanceEntry(s: LangScene, setName, entryName: string) =
   if idx < 0:
     return
   s.instances[setName].delete(idx)
+  s.shadowDelInst(setName, entryName)
   if s.instances[setName].len == 0:
     s.instances.del(setName)
   inc s.revision
@@ -862,12 +917,64 @@ proc loadGlbParts*(
 # History: checkpoints, rollback, undo, transactions
 # ---------------------------------------------------------------------------
 
+proc freshMeshRef(m: sink PolyMesh): ref PolyMesh =
+  new(result)
+  result[] = move(m)
+
+func meshOf(r: ref PolyMesh): PolyMesh =
+  if r.isNil: newPolyMesh() else: r[]
+
 proc capture(s: LangScene): SceneSnapshot =
+  # Reconcile shadows with live keys first: an external `parts.del`/add
+  # (compact boolean ops) must not leave a stale shadow that a later
+  # capture would resurrect, nor keep refs for parts that no longer exist.
+  var staleParts: seq[string] = @[]
+  for k in s.partMeshRefs.keys:
+    if not s.parts.hasKey(k):
+      staleParts.add k
+  for k in staleParts:
+    s.partMeshRefs.del(k)
+  var liveInstKeys: seq[(string, string)] = @[]
+  var snapInstances = initTable[string, SnapInstSet]()
+  # Keys + mitems: plain `pairs`/`[]` iteration would deep-copy every
+  # instance mesh per capture, defeating the shadow refs.
+  for setName in s.instances.keys:
+    var entries = newSeqOfCap[SnapInstance](s.instances[setName].len)
+    for inst in mitems(s.instances[setName]):
+      liveInstKeys.add (setName, inst.name)
+      let key = (setName, inst.name)
+      var meshRef: ref PolyMesh
+      if s.instMeshRefs.hasKey(key):
+        meshRef = s.instMeshRefs[key]
+      else:
+        meshRef = freshMeshRef(inst.mesh)
+        s.instMeshRefs[key] = meshRef
+      entries.add SnapInstance(
+        name: inst.name, meshRef: meshRef, trs: inst.trs, group: inst.group)
+    snapInstances[setName] = SnapInstSet(entries: entries)
+  var staleInsts: seq[(string, string)] = @[]
+  for k in s.instMeshRefs.keys:
+    if k notin liveInstKeys:
+      staleInsts.add k
+  for k in staleInsts:
+    s.instMeshRefs.del(k)
+  var snapParts = initOrderedTable[string, SnapPart]()
+  for name in s.parts.keys:
+    var meshRef: ref PolyMesh
+    if s.partMeshRefs.hasKey(name):
+      meshRef = s.partMeshRefs[name]
+    else:
+      meshRef = freshMeshRef(s.parts[name].mesh)
+      s.partMeshRefs[name] = meshRef
+    snapParts[name] = SnapPart(
+      meshRef: meshRef, inv: s.parts[name].inv,
+      overlapCache: s.parts[name].overlapCache,
+      selfIxCache: s.parts[name].selfIxCache)
   SceneSnapshot(
-    parts: s.parts,
+    parts: snapParts,
     partGroups: s.partGroups,
     partAttrs: copyPartAttrs(s.partAttrs),
-    instances: s.instances,
+    instances: snapInstances,
     scalars: s.scalars,
     consumed: s.consumed,
     lastModified: s.lastModified,
@@ -877,16 +984,37 @@ proc capture(s: LangScene): SceneSnapshot =
     savedSeq: 0)
 
 proc restore(s: LangScene, snap: SceneSnapshot) =
-  s.parts = snap.parts
+  # Materialize deep copies out of the shared refs (snapshot refs are never
+  # written through, so the snapshot stays valid for a second restore) and
+  # re-seed the shadows from the snapshot's refs.
+  var parts = initOrderedTable[string, PartEntry]()
+  var partRefs = initTable[string, ref PolyMesh]()
+  for name, sp in snap.parts:
+    parts[name] = PartEntry(
+      mesh: meshOf(sp.meshRef), inv: sp.inv,
+      overlapCache: sp.overlapCache, selfIxCache: sp.selfIxCache)
+    partRefs[name] = sp.meshRef
+  var instances = initTable[string, seq[SceneInstance]]()
+  var instRefs = initTable[(string, string), ref PolyMesh]()
+  for setName, snapSet in snap.instances:
+    var entries = newSeqOfCap[SceneInstance](snapSet.entries.len)
+    for se in snapSet.entries:
+      entries.add SceneInstance(
+        name: se.name, mesh: meshOf(se.meshRef), trs: se.trs, group: se.group)
+      instRefs[(setName, se.name)] = se.meshRef
+    instances[setName] = entries
+  s.parts = parts
   s.partGroups = snap.partGroups
   s.partAttrs = copyPartAttrs(snap.partAttrs)
-  s.instances = snap.instances
+  s.instances = instances
   s.scalars = snap.scalars
   s.consumed = snap.consumed
   s.lastModified = snap.lastModified
   s.opCounter = snap.opCounter
   s.unit = snap.unit
   s.exportSettings = snap.exportSettings
+  s.partMeshRefs = partRefs
+  s.instMeshRefs = instRefs
 
 proc pushUndo*(s: LangScene) =
   s.history.undoStack.add s.capture()

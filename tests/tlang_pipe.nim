@@ -7,7 +7,8 @@
 import std/[json, math, options, os, sequtils, strutils, tables, unittest]
 
 import builderbadger/core/[
-  boolean, errors, fs_roots, invariants, mesh, primitives, units, vecmath]
+  assembly, boolean, errors, fs_roots, invariants, mesh, primitives, units,
+  vecmath]
 import builderbadger/lang/[pipe, scene, specs]
 
 # ---------------------------------------------------------------------------
@@ -680,6 +681,80 @@ suite "scene state":
     evalScript(sc, dkPipe, "undo()")
     check sc.hasPart("b")
     check evalErr(sc, dkPipe, "rollback(\"nope\")").contains("unknown checkpoint 'nope'")
+
+  test "snapshot isolation: mutations after capture never leak into snapshots":
+    let sc = runPipe("a = box(1, 1, 1)\nb = box(2, 2, 2)")
+    sc.checkpoint("v1")
+    # Replace a part mesh after the snapshot; rollback restores the original.
+    evalScript(sc, dkPipe, "a = box(5, 5, 5)")
+    check abs(sc.getPart("a").aabb().size.x - 5.0) < 1e-12
+    sc.rollback("v1")
+    check abs(sc.getPart("a").aabb().size.x - 1.0) < 1e-12
+    # In-place mutation of the live mesh after capture must not leak either.
+    let aMinX = sc.getPart("a").aabb().min.x
+    sc.parts["a"].mesh.translate(vec3(10.0, 0.0, 0.0))
+    check abs(sc.getPart("a").aabb().min.x - (aMinX + 10.0)) < 1e-9
+    sc.rollback("v1")
+    check abs(sc.getPart("a").aabb().min.x - aMinX) < 1e-9
+    # Transaction abort restores the pre-transaction mesh.
+    let tx = sc.beginTransaction()
+    var grown = sc.getPart("a")
+    grown.scale(vec3(9.0, 9.0, 9.0))
+    discard sc.setPart("a", grown)
+    sc.abortTransaction(tx)
+    check abs(sc.getPart("a").aabb().size.x - 1.0) < 1e-12
+    # A second restore of the same checkpoint still yields the original
+    # mesh (restore copies out of the snapshot; it does not alias it).
+    evalScript(sc, dkPipe, "a = box(3, 3, 3)")
+    sc.rollback("v1")
+    check abs(sc.getPart("a").aabb().size.x - 1.0) < 1e-12
+    # External parts.del (the compact boolean path) after a checkpoint:
+    # the pre-del snapshot still restores the part, and a checkpoint taken
+    # after the deletion does not resurrect it.
+    let sc2 = runPipe("a = box(1, 1, 1)\nb = box(2, 2, 2)")
+    sc2.checkpoint("both")
+    sc2.parts.del("b")
+    sc2.checkpoint("only-a")
+    sc2.rollback("only-a")
+    check not sc2.hasPart("b")
+    sc2.rollback("both")
+    check sc2.hasPart("b")
+    check sc2.getPart("b").aabb().size == vec3(2.0, 2.0, 2.0)
+
+  test "snapshot captures in-place solver moves":
+    let sc = runPipe("a = box(2, 2, 2)")
+    var bMesh = sc.getPart("a")
+    bMesh.translate(vec3(1.0, 0.0, 0.0))
+    discard sc.setPart("b", bMesh)
+    let aBefore = sc.getPart("a").aabb().min
+    let bBefore = sc.getPart("b").aabb().min
+    sc.checkpoint("pre")
+    discard sc.solveSceneCollisions(defaultSolveOptions())
+    let aAfter = sc.getPart("a").aabb().min
+    let bAfter = sc.getPart("b").aabb().min
+    check aAfter != aBefore or bAfter != bBefore
+    # The capture after the in-place solve must hold the moved meshes.
+    sc.checkpoint("post")
+    sc.rollback("pre")
+    check sc.getPart("a").aabb().min == aBefore
+    check sc.getPart("b").aabb().min == bBefore
+    sc.rollback("post")
+    check sc.getPart("a").aabb().min == aAfter
+    check sc.getPart("b").aabb().min == bAfter
+
+  test "snapshot isolation for instance sets (double restore)":
+    let sc = runPipe(
+      "_p = box(1, 2, 3)\n" &
+      "inst(_p, at=[(2,0,0),(4,0,0)], name=\"bars\")")
+    sc.checkpoint("v1")
+    sc.removePart("bars")
+    check sc.instances.len == 0
+    sc.rollback("v1")
+    check sc.instances["bars"].len == 2
+    check sc.instances["bars"][0].mesh.aabb().size == vec3(1.0, 2.0, 3.0)
+    sc.removePart("bars")
+    sc.rollback("v1")
+    check sc.instances["bars"][0].mesh.aabb().size == vec3(1.0, 2.0, 3.0)
 
   test "standalone undo undoes the prior transaction":
     let sc = newLangScene()
