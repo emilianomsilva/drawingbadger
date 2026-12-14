@@ -604,6 +604,13 @@ proc solveCollisions*(entries: var seq[AssemblyEntry],
     for c in graph.contacts:
       if c.kind == ckIntersecting:
         intersecting.add c
+      elif surfacesCross(entries[c.aIndex].mesh, entries[c.bIndex].mesh):
+        # Micro-overlap below the classifier tolerance: still a real
+        # penetration the exact predicate sees; solve it too so a
+        # converged report never leaves proper crossings behind.
+        var syn = c
+        syn.kind = ckIntersecting
+        intersecting.add syn
       elif c.kind == ckNearGap and opts.seatGaps:
         seatPairs.add c
     if intersecting.len == 0 and seatPairs.len == 0:
@@ -628,11 +635,18 @@ proc solveCollisions*(entries: var seq[AssemblyEntry],
       let fresh = contactInfo(
         entries[ia].name, entries[ia].mesh, ia,
         entries[ib].name, entries[ib].mesh, ib, fopts)
-      if fresh.kind != ckIntersecting or fresh.mtv.lenSq == 0.0:
+      var mtv = fresh.mtv
+      if fresh.kind != ckIntersecting:
+        # Synthetic exact-crossing pair (see graph scan above).
+        if not surfacesCross(entries[ia].mesh, entries[ib].mesh):
+          continue
+        let (_, found) = computeMtv(entries[ia].mesh, entries[ib].mesh)
+        mtv = found
+      if mtv.lenSq == 0.0:
         continue
-      var deltaB = fresh.mtv
+      var deltaB = mtv
       if opts.clearance > 0.0:
-        let dir = fresh.mtv.normalized
+        let dir = mtv.normalized
         deltaB = deltaB + dir * opts.clearance
       deltaB = projectDelta(deltaB, opts.lockAxes)
       if deltaB.lenSq == 0.0:
@@ -710,7 +724,8 @@ proc solveCollisions*(entries: var seq[AssemblyEntry],
       let finalGraph = buildContactGraph(entries, gopts)
       result.incomplete = finalGraph.incomplete
       for c in finalGraph.contacts:
-        if c.kind == ckIntersecting:
+        if c.kind == ckIntersecting or
+            surfacesCross(entries[c.aIndex].mesh, entries[c.bIndex].mesh):
           result.residual.add (c.a, c.b)
       break
   if not result.converged and result.residual.len == 0:
@@ -725,7 +740,8 @@ proc solveCollisions*(entries: var seq[AssemblyEntry],
     let finalGraph = buildContactGraph(entries, gopts)
     result.incomplete = finalGraph.incomplete
     for c in finalGraph.contacts:
-      if c.kind == ckIntersecting:
+      if c.kind == ckIntersecting or
+          surfacesCross(entries[c.aIndex].mesh, entries[c.bIndex].mesh):
         result.residual.add (c.a, c.b)
   for i, d in result.deltas:
     if d.lenSq > 0.0:

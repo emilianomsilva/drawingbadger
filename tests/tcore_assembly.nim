@@ -1,7 +1,7 @@
 ## Tests for core/assembly.nim: rich contact info (MTV, contact area),
 ## the translation-only collision solver, and touching-parts fuse.
 
-import std/[math, options, tables, unittest]
+import std/[math, options, random, tables, unittest]
 
 import builderbadger/core/[assembly, invariants, mesh, primitives, spatial, vecmath]
 
@@ -248,6 +248,35 @@ suite "assembly solver":
     check classifyContact(
       entries[0].mesh, entries[1].mesh, 0.01, none(float))[0] != ckIntersecting
     discard big
+
+  test "fuzz_random_box_scenes_never_report_silent_success":
+    # Deterministic pseudo-random scenes: whenever the solver claims
+    # convergence, a brute-force pair check must agree (no proper
+    # surface crossing and no classifier intersection); otherwise the
+    # report must name residual pairs instead of succeeding silently.
+    var rng = initRand(987654321)
+    for sceneIdx in 0 ..< 10:
+      var entries: seq[AssemblyEntry] = @[]
+      let n = 5 + rng.rand(4)
+      for i in 0 ..< n:
+        var m = makeBox(
+          0.5 + rng.rand(1.0), 0.5 + rng.rand(1.0), 0.5 + rng.rand(1.0),
+          uint32(i + 1))
+        m.translate(vec3(
+          rng.rand(2.0) - 1.0, rng.rand(2.0) - 1.0, rng.rand(2.0) - 1.0))
+        entries.add assemblyEntry("p" & $i, m, i)
+      var opts = defaultSolveOptions()
+      opts.pinned = @["p0"]
+      let rep = solveCollisions(entries, opts)
+      if rep.converged:
+        check rep.residual.len == 0
+        for i in 0 ..< entries.len:
+          for j in i + 1 ..< entries.len:
+            check not surfacesCross(entries[i].mesh, entries[j].mesh)
+            check not clearance(entries[i].mesh, entries[j].mesh).intersecting
+      else:
+        check rep.residual.len > 0
+      discard sceneIdx
 
 suite "assembly fuse":
   test "flush_face_pair_fuses_to_one_solid":
