@@ -117,6 +117,19 @@ suite "render":
     # Unit-aware labels.
     let mm = renderBlueprintSvgStringWithUnit(m, "widget", Unit.Millimeter)
     check "mm" in mm
+    # Hidden-line removal: visible faces are filled (axis views see
+    # 1 face x 2 tris; iso sees 3 faces x 2 tris = 12 polygons for a
+    # box) and edges drawn as polylines.
+    var polys = 0
+    var at = 0
+    while true:
+      let j = svg.find("<polygon", at)
+      if j < 0:
+        break
+      inc polys
+      at = j + 1
+    check polys == 12
+    check "<polyline" in svg
     var raised = false
     try:
       discard renderBlueprintSvgString(newPolyMesh(), "empty")

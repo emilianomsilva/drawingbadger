@@ -1551,10 +1551,10 @@ func renderBlueprintSvgStringWithUnit*(m: PolyMesh, title: string, unit: Unit): 
         edgeRuns.add(((lo shl 32) or hi, uint32(fi)))
   sortByU64Key(edgeRuns, proc(x: (uint64, uint32)): uint64 = x[0])
   let cosThresh = cos(toRadians(22.0))
-  var featureEdges: seq[(Vec3, Vec3)] = @[]
-  # Smooth manifold edges with their two face normals: drawn per view where they form
-  # the outline so spheres and cylinder sides show.
-  var smoothEdges: seq[(Vec3, Vec3, Vec3, Vec3)] = @[]
+  var featureEdges: seq[(int, int, seq[int])] = @[]
+  # Smooth manifold edges with their two adjacent faces: drawn per view
+  # where they form the outline so spheres and cylinder sides show.
+  var smoothEdges: seq[(int, int, int, int)] = @[]
   var ei = 0
   while ei < edgeRuns.len:
     let key = edgeRuns[ei][0]
@@ -1565,13 +1565,24 @@ func renderBlueprintSvgStringWithUnit*(m: PolyMesh, title: string, unit: Unit): 
     let v = int(key and 0xFFFF_FFFF'u64)
     if ej - ei != 2 or faceNormals[int(edgeRuns[ei][1])].dot(
         faceNormals[int(edgeRuns[ei + 1][1])]) < cosThresh:
-      featureEdges.add((m.verts[u], m.verts[v]))
+      var adj: seq[int] = @[]
+      for k in ei ..< ej:
+        adj.add int(edgeRuns[k][1])
+      featureEdges.add((u, v, adj))
     else:
-      smoothEdges.add((
-        m.verts[u], m.verts[v],
-        faceNormals[int(edgeRuns[ei][1])], faceNormals[int(edgeRuns[ei + 1][1])],
-      ))
+      smoothEdges.add((u, v, int(edgeRuns[ei][1]), int(edgeRuns[ei + 1][1])))
     ei = ej
+
+  # Triangles for hidden-line removal: filled visible faces plus the
+  # occluders edge samples are depth-tested against.
+  type ViewTri = object
+    p: array[3, Vec3]
+    face: int
+  var viewTris: seq[ViewTri] = @[]
+  for fi in 0 ..< m.faces.len:
+    for tri in m.triangulateFace(fi):
+      viewTris.add ViewTri(
+        p: [m.verts[tri[0]], m.verts[tri[1]], m.verts[tri[2]]], face: fi)
 
   var svg = ""
   svg.add("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900">
@@ -1616,22 +1627,147 @@ func renderBlueprintSvgStringWithUnit*(m: PolyMesh, title: string, unit: Unit): 
     let minY = cy - (vMax - vMid) * scale
     let maxY = cy - (vMin - vMid) * scale
 
-    var viewEdges = featureEdges
-    for (a, b, n1, n2) in smoothEdges:
-      let (s1, s2) = (n1.dot(cam.fwd), n2.dot(cam.fwd))
+    # Hidden-line removal (Revit-style shaded views): keep only edges
+    # with a front-facing adjacent face, depth-test sampled points
+    # against the visible triangles, and fill visible faces painter-
+    # sorted far-to-near so occluded lines disappear.
+    var faceVis = newSeq[bool](m.faces.len)
+    for fi in 0 ..< faceNormals.len:
+      faceVis[fi] = faceNormals[fi].dot(cam.fwd) < -1e-9
+    type ProjTri = object
+      uv: array[3, array[3, float]]
+      face: int
+      depth: float
+    var ptris: seq[ProjTri] = @[]
+    for t in viewTris:
+      if not faceVis[t.face]:
+        continue
+      var pt: ProjTri
+      pt.face = t.face
+      for k in 0..2:
+        pt.uv[k] = [t.p[k].dot(cam.right), t.p[k].dot(cam.up),
+          t.p[k].dot(cam.fwd)]
+      pt.depth = (pt.uv[0][2] + pt.uv[1][2] + pt.uv[2][2]) / 3.0
+      ptris.add pt
+    # Painter order far-to-near via the order-preserving key sort.
+    var order: seq[(uint64, int)] = @[]
+    for i, pt in ptris:
+      let bits = cast[uint64](pt.depth)
+      let ordKey =
+        if (bits shr 63) == 1'u64: not bits else: bits or (1'u64 shl 63)
+      order.add(((not ordKey), i))
+    sortByU64Key(order, proc(x: (uint64, int)): uint64 = x[0])
+    let depthSpan = bounds[5] - bounds[4]
+    let depthEps = max(depthSpan * 1e-6, 1e-9)
+    let lightDir = (-cam.fwd * 0.62 + cam.up * 0.65 -
+      cam.right * 0.45).normalized
+    svg.add("<g stroke=\"none\">\n")
+    for (_, idx) in order:
+      let pt = ptris[idx]
+      let inten = 0.58 + 0.42 * fmax(0.0, faceNormals[pt.face].dot(lightDir))
+      let hex = "#" & toHex(int(198.0 * inten), 2).toLowerAscii() &
+        toHex(int(208.0 * inten), 2).toLowerAscii() &
+        toHex(int(224.0 * inten), 2).toLowerAscii()
+      var pts = ""
+      for k in 0..2:
+        if k > 0:
+          pts.add " "
+        pts.add ff(cx + (pt.uv[k][0] - uMid) * scale, 2)
+        pts.add ","
+        pts.add ff(cy - (pt.uv[k][1] - vMid) * scale, 2)
+      svg.add("<polygon points=\"" & pts & "\" fill=\"" & hex & "\"/>\n")
+    svg.add("</g>\n")
+
+    type VisEdge = object
+      a, b: Vec3
+      adj: seq[int]
+    var viewEdges: seq[VisEdge] = @[]
+    for (u, v, adj) in featureEdges:
+      var anyVis = false
+      for fi in adj:
+        if faceVis[fi]:
+          anyVis = true
+          break
+      if anyVis:
+        viewEdges.add VisEdge(a: m.verts[u], b: m.verts[v], adj: adj)
+    for (u, v, f1, f2) in smoothEdges:
+      let (s1, s2) = (faceNormals[f1].dot(cam.fwd),
+        faceNormals[f2].dot(cam.fwd))
       if (s1 > 1e-9 and s2 <= 1e-9) or (s2 > 1e-9 and s1 <= 1e-9) or
           (s1 < -1e-9 and s2 >= -1e-9) or (s2 < -1e-9 and s1 >= -1e-9):
-        viewEdges.add((a, b))
+        viewEdges.add VisEdge(a: m.verts[u], b: m.verts[v], adj: @[f1, f2])
 
     svg.add("""<g stroke="#0f172a" stroke-width="1.35" stroke-linecap="round">""")
-    for (a, b) in viewEdges:
-      let x0 = cx + (a.dot(cam.right) - uMid) * scale
-      let y0 = cy - (a.dot(cam.up) - vMid) * scale
-      let x1 = cx + (b.dot(cam.right) - uMid) * scale
-      let y1 = cy - (b.dot(cam.up) - vMid) * scale
-      if hypot(x1 - x0, y1 - y0) > 0.3:
-        svg.add("""<line x1="""" & ff(x0, 2) & """" y1="""" & ff(y0, 2) &
-          """" x2="""" & ff(x1, 2) & """" y2="""" & ff(y1, 2) & """"/>""")
+    let useOcclusion = ptris.len <= 30000
+    for e in viewEdges:
+      let (au, av, ad) = (e.a.dot(cam.right), e.a.dot(cam.up),
+        e.a.dot(cam.fwd))
+      let (bu, bv, bd) = (e.b.dot(cam.right), e.b.dot(cam.up),
+        e.b.dot(cam.fwd))
+      let x0 = cx + (au - uMid) * scale
+      let y0 = cy - (av - vMid) * scale
+      let x1 = cx + (bu - uMid) * scale
+      let y1 = cy - (bv - vMid) * scale
+      let projLen = hypot(x1 - x0, y1 - y0)
+      if projLen <= 0.3:
+        continue
+      let samples =
+        if useOcclusion: clamp(int(projLen / 6.0), 2, 48) else: 1
+      var runPts: seq[(float, float)] = @[]
+      for k in 0..samples:
+        let t = float(k) / float(samples)
+        let (pu, pv, pd) = (au + (bu - au) * t, av + (bv - av) * t,
+          ad + (bd - ad) * t)
+        var occluded = false
+        if useOcclusion:
+          for pt in ptris:
+            if pt.face in e.adj:
+              continue
+            let u0 = min(pt.uv[0][0], min(pt.uv[1][0], pt.uv[2][0]))
+            let u1 = max(pt.uv[0][0], max(pt.uv[1][0], pt.uv[2][0]))
+            if pu < u0 or pu > u1:
+              continue
+            let v0 = min(pt.uv[0][1], min(pt.uv[1][1], pt.uv[2][1]))
+            let v1 = max(pt.uv[0][1], max(pt.uv[1][1], pt.uv[2][1]))
+            if pv < v0 or pv > v1:
+              continue
+            let denom = (pt.uv[1][1] - pt.uv[2][1]) *
+                (pt.uv[0][0] - pt.uv[2][0]) +
+              (pt.uv[2][0] - pt.uv[1][0]) * (pt.uv[0][1] - pt.uv[2][1])
+            if abs(denom) < 1e-18:
+              continue
+            let w0 = ((pt.uv[1][1] - pt.uv[2][1]) * (pu - pt.uv[2][0]) +
+              (pt.uv[2][0] - pt.uv[1][0]) * (pv - pt.uv[2][1])) / denom
+            let w1 = ((pt.uv[2][1] - pt.uv[0][1]) * (pu - pt.uv[2][0]) +
+              (pt.uv[0][0] - pt.uv[2][0]) * (pv - pt.uv[2][1])) / denom
+            let w2 = 1.0 - w0 - w1
+            if w0 < -1e-9 or w1 < -1e-9 or w2 < -1e-9:
+              continue
+            let depthAt = w0 * pt.uv[0][2] + w1 * pt.uv[1][2] +
+              w2 * pt.uv[2][2]
+            if depthAt < pd - depthEps:
+              occluded = true
+              break
+        let sx = cx + (pu - uMid) * scale
+        let sy = cy - (pv - vMid) * scale
+        if occluded:
+          if runPts.len >= 2:
+            var pts = ""
+            for (px, py) in runPts:
+              if pts.len > 0:
+                pts.add " "
+              pts.add ff(px, 2) & "," & ff(py, 2)
+            svg.add("<polyline points=\"" & pts & "\" fill=\"none\"/>\n")
+          runPts = @[]
+        else:
+          runPts.add (sx, sy)
+      if runPts.len >= 2:
+        var pts = ""
+        for (px, py) in runPts:
+          if pts.len > 0:
+            pts.add " "
+          pts.add ff(px, 2) & "," & ff(py, 2)
+        svg.add("<polyline points=\"" & pts & "\" fill=\"none\"/>\n")
     svg.add("</g>\n")
 
     # Automatic engineering dimension callouts on orthographic views.
