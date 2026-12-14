@@ -1605,8 +1605,8 @@ func renderBlueprintSvgStringWithUnit*(m: PolyMesh, title: string, unit: Unit): 
     let cx = vx + (if dims.isSome: 0.46 * vw else: 0.5 * vw)
     let cy = vy + (if dims.isSome: 0.48 * vh else: 0.52 * vh)
 
-    svg.add("""<text x="""" & ff(vx + 16.0, 1) & """\" y="""" & ff(vy + 26.0, 1) &
-      """\" font-family="ui-monospace, Menlo, monospace" font-size="13" font-weight="700" fill="#475569">""" &
+    svg.add("""<text x="""" & ff(vx + 16.0, 1) & """" y="""" & ff(vy + 26.0, 1) &
+      """" font-family="ui-monospace, Menlo, monospace" font-size="13" font-weight="700" fill="#475569">""" &
       label & "</text>")
     svg.add('\n')
 
@@ -1630,8 +1630,8 @@ func renderBlueprintSvgStringWithUnit*(m: PolyMesh, title: string, unit: Unit): 
       let x1 = cx + (b.dot(cam.right) - uMid) * scale
       let y1 = cy - (b.dot(cam.up) - vMid) * scale
       if hypot(x1 - x0, y1 - y0) > 0.3:
-        svg.add("""<line x1="""" & ff(x0, 2) & """\" y1="""" & ff(y0, 2) &
-          """\" x2="""" & ff(x1, 2) & """\" y2="""" & ff(y1, 2) & """"/>""")
+        svg.add("""<line x1="""" & ff(x0, 2) & """" y1="""" & ff(y0, 2) &
+          """" x2="""" & ff(x1, 2) & """" y2="""" & ff(y1, 2) & """"/>""")
     svg.add("</g>\n")
 
     # Automatic engineering dimension callouts on orthographic views.
@@ -1640,24 +1640,24 @@ func renderBlueprintSvgStringWithUnit*(m: PolyMesh, title: string, unit: Unit): 
       if minX.isFinite:
         let dy = maxY + 24.0
         svg.add("""<g stroke="#2563eb" stroke-width="1.1" fill="#2563eb" font-family="ui-monospace, Menlo, monospace" font-size="12">
-<line x1="""" & ff(minX, 1) & """\" y1="""" & ff(maxY, 1) & """\" x2="""" & ff(minX, 1) &
-          """\" y2="""" & ff(dy + 5.0, 1) & """\" stroke-opacity="0.45"/>
-<line x1="""" & ff(maxX, 1) & """\" y1="""" & ff(maxY, 1) & """\" x2="""" & ff(maxX, 1) &
-          """\" y2="""" & ff(dy + 5.0, 1) & """\" stroke-opacity="0.45"/>
-<line x1="""" & ff(minX, 1) & """\" y1="""" & ff(dy, 1) & """\" x2="""" & ff(maxX, 1) &
-          """\" y2="""" & ff(dy, 1) & """\" marker-start="url(#arr)" marker-end="url(#arr)"/>
-<text x="""" & ff(0.5 * (minX + maxX), 1) & """\" y="""" & ff(dy + 16.0, 1) &
-          """\" text-anchor="middle" stroke="none">""" & ff(dimH, 3) & " " & unitSym & """</text>
+<line x1="""" & ff(minX, 1) & """" y1="""" & ff(maxY, 1) & """" x2="""" & ff(minX, 1) &
+          """" y2="""" & ff(dy + 5.0, 1) & """" stroke-opacity="0.45"/>
+<line x1="""" & ff(maxX, 1) & """" y1="""" & ff(maxY, 1) & """" x2="""" & ff(maxX, 1) &
+          """" y2="""" & ff(dy + 5.0, 1) & """" stroke-opacity="0.45"/>
+<line x1="""" & ff(minX, 1) & """" y1="""" & ff(dy, 1) & """" x2="""" & ff(maxX, 1) &
+          """" y2="""" & ff(dy, 1) & """" marker-start="url(#arr)" marker-end="url(#arr)"/>
+<text x="""" & ff(0.5 * (minX + maxX), 1) & """" y="""" & ff(dy + 16.0, 1) &
+          """" text-anchor="middle" stroke="none">""" & ff(dimH, 3) & " " & unitSym & """</text>
 """)
         let dx = maxX + 24.0
-        svg.add("""<line x1="""" & ff(maxX, 1) & """\" y1="""" & ff(minY, 1) & """\" x2="""" &
-          ff(dx + 5.0, 1) & """\" y2="""" & ff(minY, 1) & """\" stroke-opacity="0.45"/>
-<line x1="""" & ff(maxX, 1) & """\" y1="""" & ff(maxY, 1) & """\" x2="""" &
-          ff(dx + 5.0, 1) & """\" y2="""" & ff(maxY, 1) & """\" stroke-opacity="0.45"/>
-<line x1="""" & ff(dx, 1) & """\" y1="""" & ff(minY, 1) & """\" x2="""" & ff(dx, 1) &
-          """\" y2="""" & ff(maxY, 1) & """\" marker-start="url(#arr)" marker-end="url(#arr)"/>
-<text x="""" & ff(dx + 8.0, 1) & """\" y="""" & ff(0.5 * (minY + maxY) + 4.0, 1) &
-          """\" stroke="none">""" & ff(dimV, 3) & " " & unitSym & """</text>
+        svg.add("""<line x1="""" & ff(maxX, 1) & """" y1="""" & ff(minY, 1) & """" x2="""" &
+          ff(dx + 5.0, 1) & """" y2="""" & ff(minY, 1) & """" stroke-opacity="0.45"/>
+<line x1="""" & ff(maxX, 1) & """" y1="""" & ff(maxY, 1) & """" x2="""" &
+          ff(dx + 5.0, 1) & """" y2="""" & ff(maxY, 1) & """" stroke-opacity="0.45"/>
+<line x1="""" & ff(dx, 1) & """" y1="""" & ff(minY, 1) & """" x2="""" & ff(dx, 1) &
+          """" y2="""" & ff(maxY, 1) & """" marker-start="url(#arr)" marker-end="url(#arr)"/>
+<text x="""" & ff(dx + 8.0, 1) & """" y="""" & ff(0.5 * (minY + maxY) + 4.0, 1) &
+          """" stroke="none">""" & ff(dimV, 3) & " " & unitSym & """</text>
 </g>
 """)
 

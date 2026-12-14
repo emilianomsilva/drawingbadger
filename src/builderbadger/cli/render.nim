@@ -561,9 +561,7 @@ proc blueprintSvgText*(
   let mesh = if all: mergedParts(parts) else: lastPart(parts)
   let title = if all: "drawingbadger_scene" else: lastPartName(parts)
   try:
-    # The core writer currently escapes quotes inside attribute values
-    # (`x=\"36.0\"`); valid SVG needs them unescaped. Idempotent once fixed.
-    renderBlueprintSvgStringWithUnit(mesh, title, unit).replace("\\\"", "\"")
+    renderBlueprintSvgStringWithUnit(mesh, title, unit)
   except DrawingbadgerError as e:
     raise opFailed(e)
 

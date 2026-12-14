@@ -130,6 +130,9 @@ suite "render":
     check "marker-end=\"url(#arr)\"" in svg
     check "2.000 m" in svg
     check "0.500 m" in svg
+    # Attribute quotes are plain, never backslash-escaped (the CLI/MCP/
+    # server boundaries used to unescape them; the writer emits them raw).
+    check "\\\"" notin svg
 
   test "camera_render_rectangular_viewport_ssao_bounds":
     # Regression: the SSAO pass must treat the viewport's bottom/right edge as

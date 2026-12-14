@@ -9,11 +9,6 @@
 ## `core/scene.nim` `Scene` so those paths use the reference implementation
 ## (multi-node scene GLB, STEP/3MF/OBJ/STL writers, PNG previews, SVG
 ## blueprints and the pairwise contact graph).
-##
-## Known gaps (kernel, not MCP): eval observations still come from
-## `LangScene::observe`, which omits the shell-overlap/self-intersection
-## warnings the kernel observe emits. The SVG writer still emits escaped
-## attribute quotes, so the MCP boundary unescapes them before writing.
 
 import std/[algorithm, json, math, options, os, strutils, tables, times]
 
@@ -429,11 +424,10 @@ proc bytesToString(bytes: seq[uint8]): string =
   for i, b in bytes:
     result[i] = char(b)
 
-## Write a blueprint SVG. The core renderer currently escapes attribute quotes
-## (`x1="124.30\"`); the reference emits plain `"`, so undo that one artifact.
-proc writeBlueprintSvgSanitized(mesh: PolyMesh, title, path: string, unit: Unit) =
+## Write a blueprint SVG.
+proc writeBlueprintSvg(mesh: PolyMesh, title, path: string, unit: Unit) =
   let svg = renderBlueprintSvgStringWithUnit(mesh, title, unit)
-  writeFile(path, svg.replace("\\\"", "\""))
+  writeFile(path, svg)
 
 ## `(width, height)` from a PNG IHDR header, like the reference helper.
 proc pngDimensions(bytes: seq[uint8]): Option[(uint32, uint32)] =
@@ -729,7 +723,7 @@ proc exportSinglePath(
     let t0 = epochTime()
     try:
       let m = coreScene.mergedMesh(core, chosen)
-      writeBlueprintSvgSanitized(m, chosen.orDefault("drawingbadger_part"), p, core.unit)
+      writeBlueprintSvg(m, chosen.orDefault("drawingbadger_part"), p, core.unit)
     except DrawingbadgerError as e:
       raise wrapExportError(e.msg)
     except IOError as e:

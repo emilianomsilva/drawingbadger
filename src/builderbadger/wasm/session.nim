@@ -275,12 +275,6 @@ proc featuresJson(feats: MeshFeatures): JsonNode =
     "cylinders": cylinders,
   }
 
-## The reference SVG writer emits plain attribute quotes; the Nim core
-## renderer escapes them (`x1="124.30\"`). Undo that artifact at this
-## boundary, exactly like the MCP session does for files it writes.
-proc sanitizeSvg(s: string): string =
-  s.replace("\\\"", "\"")
-
 proc partOptOf(part: string): Option[string] =
   if part.len == 0: none(string) else: some(part)
 
@@ -637,8 +631,8 @@ proc drawingbadgerSessionExport*(
       bytes = renderQuadPngBytes(mesh, pngSize(size))
     elif extNorm == "svg":
       let title = partOpt.get("DRAWINGBADGER PART")
-      bytes = strToBytes(sanitizeSvg(
-        renderBlueprintSvgStringWithUnit(mesh, title, sess.scene.unit)))
+      bytes = strToBytes(
+        renderBlueprintSvgStringWithUnit(mesh, title, sess.scene.unit))
     else:
       bytes = core.exportMeshBytes(mesh, extNorm)
     if isPng:
@@ -674,9 +668,7 @@ proc drawingbadgerSessionExportSceneFormat*(id: uint32, ext: string): uint32 =
     return invalidSession(id)
   let sess = w.get
   try:
-    var bytes = sess.toCoreScene().exportSceneBytes(extNorm)
-    if extNorm == "svg":
-      bytes = strToBytes(sanitizeSvg(bytesToStr(bytes)))
+    let bytes = sess.toCoreScene().exportSceneBytes(extNorm)
     if extNorm == "png":
       sess.markRendered()
     else:
@@ -770,7 +762,7 @@ proc drawingbadgerSessionExportSceneSvg*(id: uint32): uint32 =
   try:
     let svg = sess.toCoreScene().exportBlueprintSvgSceneString()
     sess.markExported()
-    setOkStr(sanitizeSvg(svg))
+    setOkStr(svg)
   except CatchableError as e:
     setErr(e.msg)
 

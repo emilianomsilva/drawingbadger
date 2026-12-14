@@ -131,11 +131,8 @@ proc toCoreScene(scene: LangScene): coreScene.Scene =
 proc renderPng(mesh: PolyMesh, size: int): seq[byte] =
   renderQuadPngBytes(mesh, size)
 
-## The kernel SVG writer escapes attribute quotes; every existing
-## surface (CLI, MCP) unescapes them at the boundary, and the reference
-## server returns the plain form, so do the same here.
 proc blueprintSvg(mesh: PolyMesh, title: string, unit: Unit): seq[byte] =
-  bytesOf(renderBlueprintSvgStringWithUnit(mesh, title, unit).replace("\\\"", "\""))
+  bytesOf(renderBlueprintSvgStringWithUnit(mesh, title, unit))
 
 proc binaryResponse(t0: float, fmt: string, body: seq[byte],
     inv: MeshInvariants): HttpResponse =
