@@ -103,7 +103,11 @@ See the README "Assembly" section and
    The JS backend compiles and runs eval/inspect/solve, but boolean
    assembly diverges there (u64 edge keys / table iteration order under
    `--backend:js`); the C-ABI build is the supported route.
-2. Owned boolean splice is perf-only slower (see module notes).
+2. Owned boolean splice is perf-only slower than the borrowed finisher
+   used in production (undo-token bookkeeping: full vertex copy plus
+   saved patch faces per call); kept-face construction was optimized
+   2026-12-14 (field-wise in borrowed, move-based loop in owned;
+   huge localized eval 37.8 ms -> 35.2 ms, outputs unchanged).
 3. Legacy-compatibility spellings are kept in code on purpose: pre-rename
    GLB generator/yup detection (`core/importers.nim`), acceptance of the
    legacy `.sculta` script extension alongside `.dbadger`
