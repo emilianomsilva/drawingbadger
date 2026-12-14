@@ -104,12 +104,7 @@ See the README "Assembly" section and
    assembly diverges there (u64 edge keys / table iteration order under
    `--backend:js`); the C-ABI build is the supported route.
 2. Owned boolean splice is perf-only slower (see module notes).
-3. `makeGear` lives in `core/curves.nim` rather than `primitives.nim`
-   (dependency cycle; cosmetic). Moving it means relocating
-   `makeExtrude2dWithHoles` and its ear-clipping helpers too (~200
-   lines) — evaluated 2026-12-14 and deferred as churn without
-   functional gain.
-4. Legacy-compatibility spellings are kept in code on purpose: pre-rename
+3. Legacy-compatibility spellings are kept in code on purpose: pre-rename
    GLB generator/yup detection (`core/importers.nim`), acceptance of the
    legacy `.sculta` script extension alongside `.dbadger`
    (`cad/loader.nim`, `print/lib.nim`), the Rust-generated STEP fixtures
