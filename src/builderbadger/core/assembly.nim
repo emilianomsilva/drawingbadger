@@ -573,6 +573,160 @@ func projectDelta(delta: Vec3, lockAxes: seq[char]): Vec3 =
 func isPinned(opts: SolveOptions, name: string): bool =
   name in opts.pinned
 
+# ---------------------------------------------------------------------------
+# Solver pair cache
+# ---------------------------------------------------------------------------
+# The solver only translates entries; every translation bumps that entry's
+# version in `versions`. Pair results (classification, exact crossing test,
+# MTV, closest points) are pure functions of the two meshes and of the
+# fixed grazing/tolerance options, so a result computed at a pair of
+# versions can be reused verbatim while neither entry has moved since.
+# One entry per pair (latest versions only) bounds the cache to O(pairs):
+# versions never decrease, so a superseded entry can never hit again.
+
+type
+  SolverPairKey = tuple[a, b: int]
+
+  SolverClassEntry = object
+    valid: bool
+    aVersion, bVersion: int
+    kind: ContactKind
+    dist: float
+    hasClosest: bool
+    closestA, closestB: Vec3
+
+  SolverMtvEntry = object
+    valid: bool
+    aVersion, bVersion: int
+    depth: float
+    delta: Vec3
+
+  SolverCrossEntry = object
+    valid: bool
+    aVersion, bVersion: int
+    crosses: bool
+
+  SolverPairCache = object
+    versions: seq[int]
+    classes: Table[SolverPairKey, SolverClassEntry]
+    mtvs: Table[SolverPairKey, SolverMtvEntry]
+    crosses: Table[SolverPairKey, SolverCrossEntry]
+
+proc solverClassify(cache: var SolverPairCache, aMesh, bMesh: PolyMesh,
+    ia, ib: int, grazingRatio: float, tolerance: Option[float],
+    wantClosest: bool): SolverClassEntry =
+  let va = cache.versions[ia]
+  let vb = cache.versions[ib]
+  var entry = cache.classes.getOrDefault((ia, ib))
+  if entry.valid and entry.aVersion == va and entry.bVersion == vb:
+    if not wantClosest or entry.hasClosest:
+      return entry
+  else:
+    let (kind, dist) = classifyContact(aMesh, bMesh, grazingRatio, tolerance)
+    entry = SolverClassEntry(valid: true, aVersion: va, bVersion: vb,
+      kind: kind, dist: dist)
+    if not wantClosest:
+      cache.classes[(ia, ib)] = entry
+      return entry
+  let rep = clearance(aMesh, bMesh)
+  entry.hasClosest = true
+  entry.closestA = vec3(rep.closestA[0], rep.closestA[1], rep.closestA[2])
+  entry.closestB = vec3(rep.closestB[0], rep.closestB[1], rep.closestB[2])
+  cache.classes[(ia, ib)] = entry
+  result = entry
+
+proc solverCrosses(cache: var SolverPairCache, aMesh, bMesh: PolyMesh,
+    ia, ib: int): bool =
+  let va = cache.versions[ia]
+  let vb = cache.versions[ib]
+  let entry = cache.crosses.getOrDefault((ia, ib))
+  if entry.valid and entry.aVersion == va and entry.bVersion == vb:
+    return entry.crosses
+  result = surfacesCross(aMesh, bMesh)
+  cache.crosses[(ia, ib)] = SolverCrossEntry(valid: true, aVersion: va,
+    bVersion: vb, crosses: result)
+
+proc solverMtv(cache: var SolverPairCache, aMesh, bMesh: PolyMesh,
+    ia, ib: int): (float, Vec3) =
+  let va = cache.versions[ia]
+  let vb = cache.versions[ib]
+  let entry = cache.mtvs.getOrDefault((ia, ib))
+  if entry.valid and entry.aVersion == va and entry.bVersion == vb:
+    return (entry.depth, entry.delta)
+  let (depth, delta) = computeMtv(aMesh, bMesh)
+  cache.mtvs[(ia, ib)] = SolverMtvEntry(valid: true, aVersion: va,
+    bVersion: vb, depth: depth, delta: delta)
+  result = (depth, delta)
+
+## Mirror of `buildContactGraph` (same x-sweep, pair budget and contact
+## order) with classifications served from the solver pair cache. The
+## graph's closest/MTV/contact-area fields stay zero: the solver never
+## reads them from the graph (fresh values come from the cache helpers).
+proc buildSolverGraph(cache: var SolverPairCache,
+    entriesIn: seq[AssemblyEntry], opts: ContactOptions): ContactGraph =
+  var entries: seq[AssemblyEntry] = @[]
+  for i, e in entriesIn:
+    var entry = e
+    entry.index = i
+    if not entry.bounds.isValid and entry.mesh.faces.len > 0:
+      entry.bounds = entry.mesh.aabb()
+    entries.add entry
+  entries.sort(proc(x, y: AssemblyEntry): int =
+    result = totalCmp(x.bounds.min.x, y.bounds.min.x)
+    if result == 0:
+      result = cmp(x.name, y.name)
+  )
+  var sceneBounds = emptyAabb()
+  for entry in entries:
+    if entry.bounds.isValid:
+      sceneBounds.includePoint(entry.bounds.min)
+      sceneBounds.includePoint(entry.bounds.max)
+  let margin =
+    if opts.reportDisjoint: Inf
+    elif opts.contactTolerance.isSome: max(opts.contactTolerance.get, 1e-12)
+    else: opts.grazingRatio * max(sceneBounds.size().len, 1e-9)
+  var pairs: seq[(int, int)] = @[]
+  var incomplete = false
+  var remaining = opts.maxPairs
+  block pairLoop:
+    for i in 0 ..< entries.len:
+      for offset in 0 ..< entries.len - i - 1:
+        let j = i + 1 + offset
+        if entries[j].bounds.min.x > entries[i].bounds.max.x + margin:
+          break
+        if not opts.reportDisjoint and
+            not entries[i].bounds.overlaps(entries[j].bounds, margin):
+          continue
+        if pairIgnored(opts, entries[i].name, entries[j].name):
+          continue
+        if remaining == 0 and opts.maxPairs > 0:
+          incomplete = true
+          break pairLoop
+        if opts.maxPairs > 0:
+          dec remaining
+        if entries[i].name <= entries[j].name:
+          pairs.add (i, j)
+        else:
+          pairs.add (j, i)
+  pairs.sort(proc(x, y: (int, int)): int =
+    result = cmp(entries[x[0]].name, entries[y[0]].name)
+    if result == 0:
+      result = cmp(entries[x[1]].name, entries[y[1]].name)
+  )
+  result.incomplete = incomplete
+  for (ia, ib) in pairs:
+    let cls = solverClassify(cache, entries[ia].mesh, entries[ib].mesh,
+      entries[ia].index, entries[ib].index, opts.grazingRatio,
+      opts.contactTolerance, false)
+    inc result.checkedPairs
+    if cls.kind != ckDisjoint or opts.reportDisjoint:
+      result.contacts.add ContactInfo(
+        a: entries[ia].name, b: entries[ib].name,
+        aIndex: entries[ia].index, bIndex: entries[ib].index,
+        kind: cls.kind, minDistance: cls.dist,
+        closestA: Vec3Zero, closestB: Vec3Zero,
+        penetration: 0.0, mtv: Vec3Zero, contactArea: 0.0)
+
 ## Iteratively translate entries apart until no (non-ignored) pair
 ## interpenetrates, the iteration cap is hit, or no pair can move.
 ## Mutates `entries` meshes in place; `report.deltas[i]` is the total
@@ -587,6 +741,11 @@ proc solveCollisions*(entries: var seq[AssemblyEntry],
   var volumes: seq[float] = @[]
   for e in entries:
     volumes.add entryVolume(e)
+  var cache = SolverPairCache(
+    versions: newSeq[int](entries.len),
+    classes: initTable[SolverPairKey, SolverClassEntry](),
+    mtvs: initTable[SolverPairKey, SolverMtvEntry](),
+    crosses: initTable[SolverPairKey, SolverCrossEntry]())
   let maxIter = max(opts.maxIterations, 0)
   var iter = 0
   while true:
@@ -597,14 +756,15 @@ proc solveCollisions*(entries: var seq[AssemblyEntry],
     gopts.ignorePairs = opts.ignorePairs
     gopts.ignoreNames = opts.ignoreNames
     gopts.computeClosest = opts.seatGaps
-    let graph = buildContactGraph(entries, gopts)
+    let graph = buildSolverGraph(cache, entries, gopts)
     result.incomplete = graph.incomplete
     var intersecting: seq[ContactInfo] = @[]
     var seatPairs: seq[ContactInfo] = @[]
     for c in graph.contacts:
       if c.kind == ckIntersecting:
         intersecting.add c
-      elif surfacesCross(entries[c.aIndex].mesh, entries[c.bIndex].mesh):
+      elif solverCrosses(cache, entries[c.aIndex].mesh,
+          entries[c.bIndex].mesh, c.aIndex, c.bIndex):
         # Micro-overlap below the classifier tolerance: still a real
         # penetration the exact predicate sees; solve it too so a
         # converged report never leaves proper crossings behind.
@@ -618,6 +778,10 @@ proc solveCollisions*(entries: var seq[AssemblyEntry],
       break
     if iter >= maxIter:
       result.converged = false
+      # The graph above was built on the still-current meshes, so its
+      # scan is exactly the residual a rebuild would produce.
+      for c in intersecting:
+        result.residual.add (c.a, c.b)
       break
     var progress = false
     # Resolve intersecting pairs first, recomputing fresh contact info
@@ -629,18 +793,23 @@ proc solveCollisions*(entries: var seq[AssemblyEntry],
       let bPinned = isPinned(opts, entries[ib].name)
       if aPinned and bPinned:
         continue
-      var fopts = gopts
-      fopts.computeMtv = true
-      fopts.computeClosest = true
-      let fresh = contactInfo(
-        entries[ia].name, entries[ia].mesh, ia,
-        entries[ib].name, entries[ib].mesh, ib, fopts)
-      var mtv = fresh.mtv
-      if fresh.kind != ckIntersecting:
+      # Same classification and MTV `contactInfo` would produce at the
+      # current meshes, minus its closest-point clearance (unused here):
+      # both come from the version-keyed pair cache.
+      let cls = solverClassify(cache, entries[ia].mesh, entries[ib].mesh,
+        ia, ib, gopts.grazingRatio, gopts.contactTolerance, false)
+      var mtv = Vec3Zero
+      if cls.kind == ckIntersecting:
+        let (_, found) = solverMtv(cache, entries[ia].mesh,
+          entries[ib].mesh, ia, ib)
+        mtv = found
+      else:
         # Synthetic exact-crossing pair (see graph scan above).
-        if not surfacesCross(entries[ia].mesh, entries[ib].mesh):
+        if not solverCrosses(cache, entries[ia].mesh, entries[ib].mesh,
+            ia, ib):
           continue
-        let (_, found) = computeMtv(entries[ia].mesh, entries[ib].mesh)
+        let (_, found) = solverMtv(cache, entries[ia].mesh,
+          entries[ib].mesh, ia, ib)
         mtv = found
       if mtv.lenSq == 0.0:
         continue
@@ -664,11 +833,13 @@ proc solveCollisions*(entries: var seq[AssemblyEntry],
         moveA = deltaB * (-(1.0 - shareB))
       if moveA.lenSq > 0.0:
         entries[ia].mesh.translate(moveA)
+        inc cache.versions[ia]
         entries[ia].bounds = entries[ia].mesh.aabb()
         result.deltas[ia] = result.deltas[ia] + moveA
         progress = true
       if moveB.lenSq > 0.0:
         entries[ib].mesh.translate(moveB)
+        inc cache.versions[ib]
         entries[ib].bounds = entries[ib].mesh.aabb()
         result.deltas[ib] = result.deltas[ib] + moveB
         progress = true
@@ -680,18 +851,20 @@ proc solveCollisions*(entries: var seq[AssemblyEntry],
       let bPinned = isPinned(opts, entries[ib].name)
       if aPinned and bPinned:
         continue
-      var fopts = gopts
-      fopts.computeClosest = true
-      let fresh = contactInfo(
-        entries[ia].name, entries[ia].mesh, ia,
-        entries[ib].name, entries[ib].mesh, ib, fopts)
-      if fresh.kind != ckNearGap:
+      let cls = solverClassify(cache, entries[ia].mesh, entries[ib].mesh,
+        ia, ib, gopts.grazingRatio, gopts.contactTolerance, false)
+      if cls.kind != ckNearGap:
         continue
-      var deltaB = fresh.closestA - fresh.closestB
-      if fresh.minDistance > 0.0:
+      # Closest points only matter for a surviving near-gap pair; fetch
+      # (or reuse) them now instead of paying a clearance per seat pair.
+      let withClosest = solverClassify(cache, entries[ia].mesh,
+        entries[ib].mesh, ia, ib, gopts.grazingRatio,
+        gopts.contactTolerance, true)
+      var deltaB = withClosest.closestA - withClosest.closestB
+      if cls.dist > 0.0:
         let l = deltaB.len
         if l > 0.0:
-          deltaB = deltaB * (fresh.minDistance / l)
+          deltaB = deltaB * (cls.dist / l)
       deltaB = projectDelta(deltaB, opts.lockAxes)
       if deltaB.lenSq == 0.0:
         continue
@@ -708,11 +881,13 @@ proc solveCollisions*(entries: var seq[AssemblyEntry],
         moveA = deltaB * (-(1.0 - shareB))
       if moveA.lenSq > 0.0:
         entries[ia].mesh.translate(moveA)
+        inc cache.versions[ia]
         entries[ia].bounds = entries[ia].mesh.aabb()
         result.deltas[ia] = result.deltas[ia] + moveA
         progress = true
       if moveB.lenSq > 0.0:
         entries[ib].mesh.translate(moveB)
+        inc cache.versions[ib]
         entries[ib].bounds = entries[ib].mesh.aabb()
         result.deltas[ib] = result.deltas[ib] + moveB
         progress = true
@@ -720,13 +895,11 @@ proc solveCollisions*(entries: var seq[AssemblyEntry],
     result.iterations = iter
     if not progress:
       result.converged = false
-      # Recompute the residual against the (unchanged) meshes.
-      let finalGraph = buildContactGraph(entries, gopts)
-      result.incomplete = finalGraph.incomplete
-      for c in finalGraph.contacts:
-        if c.kind == ckIntersecting or
-            surfacesCross(entries[c.aIndex].mesh, entries[c.bIndex].mesh):
-          result.residual.add (c.a, c.b)
+      # No entry moved this pass, so the graph built at the top of this
+      # iteration is still current and its scan is exactly the residual
+      # (intersecting contacts plus synthetic exact crossings).
+      for c in intersecting:
+        result.residual.add (c.a, c.b)
       break
   if not result.converged and result.residual.len == 0:
     # Loop exited via cap or no-progress recompute above already filled
@@ -737,11 +910,12 @@ proc solveCollisions*(entries: var seq[AssemblyEntry],
     gopts.maxPairs = opts.maxPairs
     gopts.ignorePairs = opts.ignorePairs
     gopts.ignoreNames = opts.ignoreNames
-    let finalGraph = buildContactGraph(entries, gopts)
+    let finalGraph = buildSolverGraph(cache, entries, gopts)
     result.incomplete = finalGraph.incomplete
     for c in finalGraph.contacts:
       if c.kind == ckIntersecting or
-          surfacesCross(entries[c.aIndex].mesh, entries[c.bIndex].mesh):
+          solverCrosses(cache, entries[c.aIndex].mesh,
+            entries[c.bIndex].mesh, c.aIndex, c.bIndex):
         result.residual.add (c.a, c.b)
   for i, d in result.deltas:
     if d.lenSq > 0.0:
