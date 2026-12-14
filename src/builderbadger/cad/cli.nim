@@ -101,11 +101,16 @@ proc ioErrText(e: ref OSError): string =
 
 proc parseUsizeArg(s: string, flag: string): int =
   # Rust `parse::<usize>()`: whole string, no underscores/whitespace. The
-  # parser spans the full u64 range; sizes here must fit a Nim `int`.
+  # parser spans the full u64 range; values above the Nim `int` range
+  # saturate (the renderer clamps its size to 128..2048 anyway), exactly
+  # like the main CLI's parser.
   let v = parseRustUsize(s)
-  if v.isNone or v.get > uint64(high(int)):
+  if v.isNone:
     raise usageErr("invalid " & flag & " '" & s & "'")
-  int(v.get)
+  if v.get > uint64(high(int)):
+    high(int)
+  else:
+    int(v.get)
 
 proc parseF64Arg(s: string, what: string): float =
   # Rust `parse::<f64>()`: whole string, no underscores/whitespace.

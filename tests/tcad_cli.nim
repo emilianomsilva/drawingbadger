@@ -190,6 +190,14 @@ suite "CAD CLI":
     check setCode == 2
     check setErr.contains("error: invalid number 'abc' for 'width'\n")
 
+  test "huge --size saturates like the main CLI parser":
+    # Above i64::MAX the value saturates instead of erroring; the
+    # renderer clamps its output size to 128..2048 either way.
+    let (code, _, err) =
+      runCli(["import-step", sphereFixture(), "--size", "18446744073709551615"])
+    check code == 0
+    check not err.contains("invalid --size")
+
   test "params schema text golden":
     createDir(tmpDir)
     let scriptPath = tmpDir / "flange.dbadger"
