@@ -125,7 +125,7 @@ and `examples/paredes_solve_fuse.dbadger`.
 ## Build and test
 
 ```bash
-nimble test          # unit + differential test suite (71 files, 1050 checks)
+nimble test          # unit + differential test suite (74 files, 1098 checks)
 nimble parity        # run the corpus through ref and candidate binaries
 nimble release       # optimized binaries into build/release/
 ```

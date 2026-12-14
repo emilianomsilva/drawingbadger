@@ -90,6 +90,10 @@ jobs:
           curl -sSf https://nim-lang.org/choosenim/init.sh | sh -s -- -y
           echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
           choosenim update 2.4.2
+      - name: Fetch the Rust oracle (vendored locally, gitignored)
+        run: |
+          git clone --depth 1 --branch v0.4.6 \
+            https://github.com/wrong-nebula/sculta.git references/sculta-main
       - name: Build the Rust oracle
         working-directory: references/sculta-main
         run: cargo build --release
