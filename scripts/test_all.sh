@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/.."
 JOBS="${TEST_JOBS:-4}"
 mkdir -p build/test-cache
-RESULTS="$(mktemp -d /tmp/opencode/dbadger-tests.XXXXXX)"
+RESULTS="$(mktemp -d "${TMPDIR:-/tmp}/dbadger-tests.XXXXXX")"
 trap 'rm -rf "$RESULTS"' EXIT
 export RESULTS
 
