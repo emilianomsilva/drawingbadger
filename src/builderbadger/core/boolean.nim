@@ -5261,11 +5261,15 @@ proc silentNoopReason(a, b: PolyMesh, op: BoolOp, res: PolyMesh): Option[string]
     of boUnion:
       discard
     return none(string)
+  # Cheap shape guards first: on a localized splice the vertex count almost
+  # always changes, and the two full-mesh signed volumes below (each walks
+  # every face through `triangulateFace`) only matter when they do not.
+  if op == boIntersect or res.verts.len != a.verts.len or
+      res.faces.len > max(a.faces.len, 1) * 2:
+    return none(string)
   let va = a.signedVolume()
   let vr = res.signedVolume()
-  if op == boIntersect or res.verts.len != a.verts.len or
-      res.faces.len > max(a.faces.len, 1) * 2 or
-      abs(va - vr) > 1e-12 * abs(va):
+  if abs(va - vr) > 1e-12 * abs(va):
     return none(string)
   # For cut the evidence is a point of B well inside A; for union, well
   # outside A.
