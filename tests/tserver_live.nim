@@ -144,10 +144,13 @@ suite "server live smoke":
       a.send("\r\n")
       check statusLine(recvResponse(a)) == "HTTP/1.1 200 OK"
 
-    # Shutdown: kill the server child, reap it, port refuses.
+    # Shutdown: SIGTERM runs the server's graceful teardown (kills and
+    # reaps its forked workers, closes the listener) and the child exits
+    # 0 — a signal death would leave the signal number in the low byte.
     discard kill(Pid(serverPid), SIGTERM)
     var status: cint
     discard waitpid(Pid(serverPid), status, 0)
+    check status == 0
     var refused = false
     try:
       let s = connectClient(port)

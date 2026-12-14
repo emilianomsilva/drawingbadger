@@ -103,14 +103,10 @@ See the README "Assembly" section and
 2. Owned boolean splice is perf-only slower (see module notes).
 3. `makeGear` lives in `core/curves.nim` rather than `primitives.nim`
    (dependency cycle; cosmetic).
-4. Server uses a fork worker pool (core render state is not thread-safe):
-   observable queue/503 semantics match, but after SIGTERM an in-flight
-   forked worker may finish its current connection (≤15 s) where Rust
-   threads die with the process.
-5. cad CLI `--size` values above `i64::MAX` are usage errors (a Nim `int`
+4. cad CLI `--size` values above `i64::MAX` are usage errors (a Nim `int`
    render size cannot represent them); the u64 parsers accept the full
    range elsewhere.
-6. Legacy-compatibility spellings are kept in code on purpose: pre-rename
+5. Legacy-compatibility spellings are kept in code on purpose: pre-rename
    GLB generator/yup detection (`core/importers.nim`), acceptance of the
    legacy `.sculta` script extension alongside `.dbadger`
    (`cad/loader.nim`, `print/lib.nim`), the Rust-generated STEP fixtures

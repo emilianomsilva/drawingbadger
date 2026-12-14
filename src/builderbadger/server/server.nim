@@ -12,7 +12,7 @@
 ## render framebuffer (`core/render.nim`) per-worker with no locking,
 ## and lets every core/lang entry point run unmodified.
 
-import std/[atomics, nativesockets, net, options, os, oserrors, strutils]
+import std/[atomics, nativesockets, net, options, os, oserrors, strutils, times]
 
 import ./args
 import ./connection
@@ -21,7 +21,18 @@ import ./httpio
 when defined(posix):
   from std/posix import poll, TPollfd, Tnfds, POLLIN, EINTR, strerror,
     Pid, fork, waitpid, WNOHANG, pipe, read, write, close, kill, SIGTERM,
-    exitnow
+    SIGINT, SIGKILL, signal, exitnow
+
+# `std/posix` does not export its Sighandler type; an identical local
+# signature is accepted by `signal`.
+type RawSighandler = proc (a: cint) {.noconv.}
+
+var gStopRequested: Atomic[bool]
+
+when defined(posix):
+  proc onStopSignal(sig: cint) {.noconv.} =
+    discard sig
+    gStopRequested.store(true)
 
 type
   ## Bind failure whose `msg` is the reference's `io::Error` display text
@@ -147,6 +158,11 @@ proc childCleanup(listenerFd: cint, queued: seq[QueuedChild]) =
 ## parent stdio buffers or destructors run twice. Never returns.
 proc runChild(fd: cint, workers: int, listenerFd: cint,
     queued: seq[QueuedChild], goReadFd: cint) {.noreturn.} =
+  when defined(posix):
+    # The parent's stop handler only sets its own flag; restore the
+    # default disposition so the parent's teardown SIGTERM kills us.
+    discard signal(SIGTERM, cast[RawSighandler](0))
+    discard signal(SIGINT, cast[RawSighandler](0))
   childCleanup(listenerFd, queued)
   if goReadFd >= 0:
     var token: char
@@ -162,11 +178,20 @@ proc runChild(fd: cint, workers: int, listenerFd: cint,
   exitnow(0)
 
 ## Accept loop over an already-bound listener, feeding the bounded
-## fork pool. `stopFlag` (tests only) ends the loop within ~10 ms,
-## closing release pipes and terminating children; production passes
-## `nil` and runs until killed, like the reference.
+## fork pool. Shutdown comes from `stopFlag` (tests) or, when it is
+## `nil` (production), from SIGTERM/SIGINT setting `gStopRequested`;
+## either way the loop notices within ~10 ms, closing release pipes,
+## terminating children and reaping them (bounded, then SIGKILL).
 proc serveListener*(listener: Socket, workers: int,
     stopFlag: ptr Atomic[bool] = nil) =
+  let stop = stopFlag
+  when defined(posix):
+    if stop == nil:
+      gStopRequested.store(false)
+      discard signal(SIGTERM, onStopSignal)
+      discard signal(SIGINT, onStopSignal)
+  let effectiveStop =
+    if stop != nil: stop else: addr gStopRequested
   let listenerFd = cint(listener.getFd())
   var running: seq[int] = @[]
   var queued: seq[QueuedChild] = @[]
@@ -190,7 +215,7 @@ proc serveListener*(listener: Socket, workers: int,
       running.add next.pid
 
   while true:
-    if stopFlag != nil and stopFlag[].load():
+    if effectiveStop[].load():
       break
     reap()
     if not listenerReady(listener, 10):
@@ -238,11 +263,33 @@ proc serveListener*(listener: Socket, workers: int,
         send503(fd, "worker pool unavailable")
         closeFd(fd)
 
-  for q in queued:
-    discard close(q.goWriteFd)
-    discard kill(Pid(q.pid), SIGTERM)
-  for pid in running:
-    discard kill(Pid(pid), SIGTERM)
+  when defined(posix):
+    var childPids: seq[int] = @[]
+    for q in queued:
+      discard close(q.goWriteFd)
+      discard kill(Pid(q.pid), SIGTERM)
+      childPids.add q.pid
+    for pid in running:
+      discard kill(Pid(pid), SIGTERM)
+      childPids.add pid
+    # Bounded reap: TERM'd children exit at once (default disposition);
+    # give them up to a second, then SIGKILL whatever ignores it.
+    let deadline = epochTime() + 1.0
+    while childPids.len > 0 and epochTime() < deadline:
+      var status: cint
+      let pid = waitpid(Pid(-1), status, WNOHANG)
+      if int(pid) > 0:
+        let idx = childPids.find(int(pid))
+        if idx >= 0:
+          childPids.delete(idx)
+      elif int(pid) < 0 and cint(osLastError()) != EINTR:
+        break
+      else:
+        sleep(5)
+    for pid in childPids:
+      discard kill(Pid(pid), SIGKILL)
+      var status: cint
+      discard waitpid(Pid(pid), status, 0)
   try:
     listener.close()
   except CatchableError:
