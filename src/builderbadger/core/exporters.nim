@@ -4,8 +4,12 @@
 ##
 ## Port of `drawingbadger-core/src/export.rs`.
 
-import std/[algorithm, bitops, json, math, options, os, osproc, sets, streams, strutils, tables, times]
+import std/[algorithm, bitops, json, math, options, os, sets, strutils, tables]
 import ./[boolean, errors, instancing, mesh, spatial, step_brep, units, vecmath]
+
+# The Blender bridge spawns a subprocess; the JS backend has no osproc.
+when not defined(js):
+  import std/[osproc, streams, times]
 
 ## Accessor `min`/`max` component for the single-mesh writer, whose Rust
 ## counterpart formats `f32` with `Display` (`20`, `2.5`): integral values
@@ -1987,88 +1991,96 @@ func rustDebugStr(s: string): string =
 
 ## Convert glTF 2.0 binary bytes into a native Blender `.blend` file via the
 ## optional Blender CLI bridge.
-proc writeBlendFromGlbBytes*(glbBytes: seq[byte], outPath: string) =
-  let absOut = if outPath.isAbsolute: outPath else: getCurrentDir() / outPath
-  let parent = parentDir(absOut)
-  if parent.len > 0:
-    createDir(parent)
+when not defined(js):
+  proc writeBlendNative(glbBytes: seq[byte], outPath: string) =
+    let absOut = if outPath.isAbsolute: outPath else: getCurrentDir() / outPath
+    let parent = parentDir(absOut)
+    if parent.len > 0:
+      createDir(parent)
 
-  let tmpGlb = getTempDir() / ("drawingbadger_blend_bridge_" & $getCurrentProcessId() & "_0.glb")
-  try:
-    writeBytes(tmpGlb, glbBytes)
-  except IOError as e:
-    raise newException(ExportError, "write temp glb " & tmpGlb & ": " & e.msg)
-
-  let py = "import bpy; bpy.ops.wm.read_factory_settings(use_empty=True); " &
-    "bpy.ops.import_scene.gltf(filepath=" & rustDebugStr(tmpGlb) & "); " &
-    "bpy.ops.wm.save_as_mainfile(filepath=" & rustDebugStr(absOut) & ")"
-
-  var candidates: seq[string] = @[]
-  let envBin = getEnv("BLENDER_BIN")
-  if envBin.strip().len > 0:
-    candidates = @[envBin]
-  else:
-    candidates = @["blender"]
-
-  var timeoutSecs = 60
-  let envTimeout = getEnv("BLENDER_TIMEOUT_SECS")
-  if envTimeout.len > 0:
+    let tmpGlb = getTempDir() / ("drawingbadger_blend_bridge_" & $getCurrentProcessId() & "_0.glb")
     try:
-      timeoutSecs = parseInt(envTimeout)
-    except ValueError:
-      discard
-  timeoutSecs = clamp(timeoutSecs, 5, 600)
+      writeBytes(tmpGlb, glbBytes)
+    except IOError as e:
+      raise newException(ExportError, "write temp glb " & tmpGlb & ": " & e.msg)
 
-  var lastNotFound = false
-  var found = false
-  var binUsed = ""
-  var output = ""
-  var exitCode = 0
-  for bin in candidates:
-    var p: Process
-    try:
-      p = startProcess(bin,
-        args = @["--background", "--factory-startup", "--python-expr", py],
-        options = {poStdErrToStdOut, poUsePath})
-    except OSError as e:
-      if int(e.errorCode) == 2:
-        lastNotFound = true
-        continue
-      removeFile(tmpGlb)
-      raise newException(
-        ExportError, "failed to invoke Blender bridge (" & bin & "): " & e.msg)
-    let start = epochTime()
-    while running(p):
-      if epochTime() - start >= float(timeoutSecs):
-        terminate(p)
-        kill(p)
-        close(p)
+    let py = "import bpy; bpy.ops.wm.read_factory_settings(use_empty=True); " &
+      "bpy.ops.import_scene.gltf(filepath=" & rustDebugStr(tmpGlb) & "); " &
+      "bpy.ops.wm.save_as_mainfile(filepath=" & rustDebugStr(absOut) & ")"
+
+    var candidates: seq[string] = @[]
+    let envBin = getEnv("BLENDER_BIN")
+    if envBin.strip().len > 0:
+      candidates = @[envBin]
+    else:
+      candidates = @["blender"]
+
+    var timeoutSecs = 60
+    let envTimeout = getEnv("BLENDER_TIMEOUT_SECS")
+    if envTimeout.len > 0:
+      try:
+        timeoutSecs = parseInt(envTimeout)
+      except ValueError:
+        discard
+    timeoutSecs = clamp(timeoutSecs, 5, 600)
+
+    var lastNotFound = false
+    var found = false
+    var binUsed = ""
+    var output = ""
+    var exitCode = 0
+    for bin in candidates:
+      var p: Process
+      try:
+        p = startProcess(bin,
+          args = @["--background", "--factory-startup", "--python-expr", py],
+          options = {poStdErrToStdOut, poUsePath})
+      except OSError as e:
+        if int(e.errorCode) == 2:
+          lastNotFound = true
+          continue
         removeFile(tmpGlb)
         raise newException(
-          ExportError, "Blender .blend export timed out after " & $timeoutSecs &
-            "s (" & bin & ")")
-      sleep(25)
-    exitCode = waitForExit(p)
-    output = p.outputStream.readAll()
-    close(p)
-    binUsed = bin
-    found = true
-    break
-  removeFile(tmpGlb)
+          ExportError, "failed to invoke Blender bridge (" & bin & "): " & e.msg)
+      let start = epochTime()
+      while running(p):
+        if epochTime() - start >= float(timeoutSecs):
+          terminate(p)
+          kill(p)
+          close(p)
+          removeFile(tmpGlb)
+          raise newException(
+            ExportError, "Blender .blend export timed out after " & $timeoutSecs &
+              "s (" & bin & ")")
+        sleep(25)
+      exitCode = waitForExit(p)
+      output = p.outputStream.readAll()
+      close(p)
+      binUsed = bin
+      found = true
+      break
+    removeFile(tmpGlb)
 
-  if not found:
-    let tried = candidates.join(", ")
-    let hint =
-      if lastNotFound: "install Blender or set BLENDER_BIN=/path/to/blender"
-      else: "set BLENDER_BIN=/path/to/blender"
-    raise newException(
-      ExportError, "Blender executable not found for .blend export (tried: " &
-        tried & "; " & hint & ")")
+    if not found:
+      let tried = candidates.join(", ")
+      let hint =
+        if lastNotFound: "install Blender or set BLENDER_BIN=/path/to/blender"
+        else: "set BLENDER_BIN=/path/to/blender"
+      raise newException(
+        ExportError, "Blender executable not found for .blend export (tried: " &
+          tried & "; " & hint & ")")
 
-  if exitCode != 0:
-    let detail = output.strip()
-    raise newException(
-      ExportError, "Blender .blend export failed (" & binUsed & "): " & detail)
+    if exitCode != 0:
+      let detail = output.strip()
+      raise newException(
+        ExportError, "Blender .blend export failed (" & binUsed & "): " & detail)
+
+proc writeBlendFromGlbBytes*(glbBytes: seq[byte], outPath: string) =
+  when defined(js):
+    raise newException(ExportError,
+      "Blender .blend export failed (blender): subprocesses are unavailable in the JS backend")
+  else:
+    writeBlendNative(glbBytes, outPath)
 
 ## Export a mesh to a Blender `.blend` file via the optional CLI bridge.
 proc writeBlendWithUnit*(m: PolyMesh, path: string, unit: Unit) =

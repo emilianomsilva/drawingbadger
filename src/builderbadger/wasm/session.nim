@@ -28,7 +28,10 @@
 ## any other `drawingbadger_*` function. Session ids are never reused until the
 ## `u32` counter wraps (then `insert` overwrites, as in Rust).
 
-import std/[algorithm, json, math, options, strutils, tables, times]
+import std/[algorithm, json, options, strutils, tables, times]
+
+when not defined(js):
+  import std/math
 
 import ../core/[assembly, errors, features, instancing, invariants, mesh,
   render, spatial, units, vecmath]
@@ -71,10 +74,24 @@ var wasmState* = WasmState(
 # ---------------------------------------------------------------------------
 
 ## Bytes of a string without encoding interpretation (binary-safe).
-proc strToBytes*(s: string): seq[byte] =
-  result = newSeq[byte](s.len)
-  for i, c in s:
-    result[i] = byte(ord(c))
+when defined(js):
+  # Host JS strings index to 1-char strings and Nim's JS `ord(char)` is a
+  # no-op on them (BigInt(char) then throws); read codes via charCodeAt.
+  {.emit: """globalThis.__dbCharCode = function(s, i) {
+    if (typeof s === 'string') return s.charCodeAt(i);
+    var c = s[i];
+    return typeof c === 'string' ? c.charCodeAt(0) : c;
+  };""".}
+  proc jsCharCode(s: string, i: int): int {.importc: "__dbCharCode".}
+  proc strToBytes*(s: string): seq[byte] =
+    result = newSeq[byte](s.len)
+    for i in 0 ..< s.len:
+      result[i] = byte(jsCharCode(s, i) and 0xFF)
+else:
+  proc strToBytes*(s: string): seq[byte] =
+    result = newSeq[byte](s.len)
+    for i, c in s:
+      result[i] = byte(ord(c))
 
 ## String of raw bytes without encoding interpretation (binary-safe).
 proc bytesToStr*(b: seq[byte]): string =

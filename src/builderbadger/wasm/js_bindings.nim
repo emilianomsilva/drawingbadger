@@ -18,14 +18,23 @@
 ##   because JS `null` vs `""` cannot be distinguished through a Nim
 ##   `string` parameter; `hasUnit == 0` is the null unit pointer.
 ##
-## Build (verified shape for trivial programs; see the crate report for
-## the full-engine blockers):
+## Build (the full engine compiles under `--backend:js`):
 ##
 ##     nim c --backend:js --path:src \
 ##       --outdir:build/agent-wasm-js src/builderbadger/wasm/js_bindings.nim
 ##
 ## then `require()` the emitted `.js` from Node or load it as a browser
 ## `<script>`; the exports object is also assigned to `globalThis.DrawingbadgerWasm`.
+## `node tools/wasm_js_host_test.js build/agent-wasm-js/js_bindings.js`
+## drives the spec/session/eval/solve/inspect flow.
+##
+## Known JS-backend divergence: boolean assembly (cut/union/fuse) does not
+## produce the native single-solid result under `--backend:js` (the u64
+## edge keys and table iteration order the kernel relies on are not
+## faithfully represented by the JS backend). Eval, inspect, solve and
+## export paths run; use the C-ABI wasm build for boolean-heavy work.
+## Host strings are converted to Nim's char-code arrays at this boundary
+## (see `toNimStr`); asset bytes travel as `\u00XX` code points as below.
 ## Asset bytes passed to `drawingbadger_session_insert_asset` travel as a Nim
 ## string, i.e. a JS (UTF-16) string: bytes above 127 must be smuggled as
 ## `\u00XX` code points (latin-1 style) to survive the round trip. This is
@@ -41,6 +50,30 @@ proc u32Of(x: int32): uint32 {.inline.} =
 proc i32Of(x: uint32): int32 {.inline.} =
   int32(x)
 
+## Host JS strings index to 1-char strings, while Nim's JS strings are
+## arrays of char codes; convert at this boundary (and back for results).
+when defined(js):
+  {.emit: """globalThis.__dbToNimStr = function(s) {
+    if (typeof s !== 'string') return s;
+    var out = new Array(s.length);
+    for (var i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  };
+  globalThis.__dbToHostStr = function(s) {
+    if (typeof s === 'string') return s;
+    var out = '';
+    for (var i = 0; i < s.length; i++) {
+      var c = s[i];
+      out += String.fromCharCode(typeof c === 'string' ? c.charCodeAt(0) : c);
+    }
+    return out;
+  };""".}
+  proc toNimStr(s: string): string {.importc: "__dbToNimStr".}
+  proc toHostStr(s: string): string {.importc: "__dbToHostStr".}
+else:
+  proc toNimStr(s: string): string = s
+  proc toHostStr(s: string): string = s
+
 # ---------------------------------------------------------------------------
 # Result accessors (JS names match the C ABI; `drawingbadger_result_string` is
 # JS-only because JS cannot dereference `drawingbadger_result_ptr`)
@@ -52,7 +85,7 @@ proc drawingbadgerSpecJs*(dialect: int32, gbnf: int32): int32 {.
 
 proc drawingbadgerSpecTopicJs*(topic: string): int32 {.
     exportc: "drawingbadger_spec_topic".} =
-  i32Of(drawingbadgerSpecTopic(topic))
+  i32Of(drawingbadgerSpecTopic(toNimStr(topic)))
 
 proc drawingbadgerResultLenJs*(): int32 {.exportc: "drawingbadger_result_len".} =
   i32Of(drawingbadgerResultLen())
@@ -63,7 +96,7 @@ proc drawingbadgerResultIsErrJs*(): int32 {.exportc: "drawingbadger_result_is_er
 ## JS-only: the current result buffer as a string (binary-safe in the
 ## latin-1 sense described in the module header).
 proc drawingbadgerResultStringJs*(): string {.exportc: "drawingbadger_result_string".} =
-  resultString()
+  toHostStr(resultString())
 
 # ---------------------------------------------------------------------------
 # Sessions
@@ -74,7 +107,7 @@ proc drawingbadgerSessionNewJs*(): int32 {.exportc: "drawingbadger_session_new".
 
 proc drawingbadgerSessionSetUnitJs*(id: int32, unitStr: string): int32 {.
     exportc: "drawingbadger_session_set_unit".} =
-  i32Of(drawingbadgerSessionSetUnit(u32Of(id), unitStr))
+  i32Of(drawingbadgerSessionSetUnit(u32Of(id), toNimStr(unitStr)))
 
 proc drawingbadgerSessionFreeJs*(id: int32) {.exportc: "drawingbadger_session_free".} =
   drawingbadgerSessionFree(u32Of(id))
@@ -82,27 +115,27 @@ proc drawingbadgerSessionFreeJs*(id: int32) {.exportc: "drawingbadger_session_fr
 proc drawingbadgerSessionInsertAssetJs*(
     id: int32, name: string, data: string): int32 {.
     exportc: "drawingbadger_session_insert_asset".} =
-  i32Of(drawingbadgerSessionInsertAsset(u32Of(id), name, strToBytes(data)))
+  i32Of(drawingbadgerSessionInsertAsset(u32Of(id), toNimStr(name), strToBytes(toNimStr(data))))
 
 proc drawingbadgerSessionEvalJs*(
     id: int32, code: string, dialect: int32, strict: int32): int32 {.
     exportc: "drawingbadger_session_eval".} =
-  i32Of(drawingbadgerSessionEval(u32Of(id), code, u32Of(dialect), u32Of(strict)))
+  i32Of(drawingbadgerSessionEval(u32Of(id), toNimStr(code), u32Of(dialect), u32Of(strict)))
 
 proc drawingbadgerSessionEvalWithUnitJs*(
     id: int32, code: string, dialect: int32, strict: int32,
     hasUnit: int32, unitStr: string): int32 {.
     exportc: "drawingbadger_session_eval_with_unit".} =
   let unit =
-    if hasUnit == 0: none(string) else: some(unitStr)
+    if hasUnit == 0: none(string) else: some(toNimStr(unitStr))
   i32Of(drawingbadgerSessionEvalWithUnit(
-    u32Of(id), code, u32Of(dialect), u32Of(strict), unit))
+    u32Of(id), toNimStr(code), u32Of(dialect), u32Of(strict), unit))
 
 proc drawingbadgerSessionSolveJs*(id: int32, pinnedJson: string,
     clearance: float, seat: int32): int32 {.
     exportc: "drawingbadger_session_solve".} =
   i32Of(drawingbadgerSessionSolve(
-    u32Of(id), pinnedJson, float64(clearance), u32Of(seat)))
+    u32Of(id), toNimStr(pinnedJson), float64(clearance), u32Of(seat)))
 
 proc drawingbadgerSessionFuseJs*(id: int32): int32 {.
     exportc: "drawingbadger_session_fuse".} =
@@ -114,7 +147,7 @@ proc drawingbadgerSessionInspectJs*(id: int32): int32 {.
 
 proc drawingbadgerSessionInspectPartJs*(id: int32, part: string): int32 {.
     exportc: "drawingbadger_session_inspect_part".} =
-  i32Of(drawingbadgerSessionInspectPart(u32Of(id), part))
+  i32Of(drawingbadgerSessionInspectPart(u32Of(id), toNimStr(part)))
 
 proc drawingbadgerSessionSyncStatusJs*(id: int32): int32 {.
     exportc: "drawingbadger_session_sync_status".} =
@@ -127,12 +160,12 @@ proc drawingbadgerSessionLintJs*(id: int32, includeRawBox: int32): int32 {.
 proc drawingbadgerSessionTxJs*(
     id: int32, action: string, tag: string): int32 {.
     exportc: "drawingbadger_session_tx".} =
-  i32Of(drawingbadgerSessionTx(u32Of(id), action, tag))
+  i32Of(drawingbadgerSessionTx(u32Of(id), toNimStr(action), toNimStr(tag)))
 
 proc drawingbadgerSessionExportJs*(
     id: int32, ext: string, part: string, size: int32): int32 {.
     exportc: "drawingbadger_session_export".} =
-  i32Of(drawingbadgerSessionExport(u32Of(id), ext, part, u32Of(size)))
+  i32Of(drawingbadgerSessionExport(u32Of(id), toNimStr(ext), toNimStr(part), u32Of(size)))
 
 proc drawingbadgerSessionExportSceneJs*(id: int32): int32 {.
     exportc: "drawingbadger_session_export_scene".} =
@@ -140,12 +173,12 @@ proc drawingbadgerSessionExportSceneJs*(id: int32): int32 {.
 
 proc drawingbadgerSessionExportSceneFormatJs*(id: int32, ext: string): int32 {.
     exportc: "drawingbadger_session_export_scene_format".} =
-  i32Of(drawingbadgerSessionExportSceneFormat(u32Of(id), ext))
+  i32Of(drawingbadgerSessionExportSceneFormat(u32Of(id), toNimStr(ext)))
 
 proc drawingbadgerSessionExportPngViewJs*(
     id: int32, part: string, view: string, size: int32): int32 {.
     exportc: "drawingbadger_session_export_png_view".} =
-  i32Of(drawingbadgerSessionExportPngView(u32Of(id), part, view, u32Of(size)))
+  i32Of(drawingbadgerSessionExportPngView(u32Of(id), toNimStr(part), toNimStr(view), u32Of(size)))
 
 proc drawingbadgerSessionExportScenePngJs*(id: int32, size: int32): int32 {.
     exportc: "drawingbadger_session_export_scene_png".} =
@@ -156,12 +189,12 @@ proc drawingbadgerSessionExportViewPngJs*(
     isScene: int32): int32 {.
     exportc: "drawingbadger_session_export_view_png".} =
   i32Of(drawingbadgerSessionExportViewPng(
-    u32Of(id), part, u32Of(size), view, u32Of(isScene)))
+    u32Of(id), toNimStr(part), u32Of(size), toNimStr(view), u32Of(isScene)))
 
 proc drawingbadgerSessionExportScenePngViewJs*(
     id: int32, view: string, size: int32): int32 {.
     exportc: "drawingbadger_session_export_scene_png_view".} =
-  i32Of(drawingbadgerSessionExportScenePngView(u32Of(id), view, u32Of(size)))
+  i32Of(drawingbadgerSessionExportScenePngView(u32Of(id), toNimStr(view), u32Of(size)))
 
 proc drawingbadgerSessionMarkRenderedJs*(id: int32): int32 {.
     exportc: "drawingbadger_session_mark_rendered".} =
@@ -173,11 +206,11 @@ proc drawingbadgerSessionExportSceneSvgJs*(id: int32): int32 {.
 
 proc drawingbadgerSessionInvariantsJs*(id: int32, part: string): int32 {.
     exportc: "drawingbadger_session_invariants".} =
-  i32Of(drawingbadgerSessionInvariants(u32Of(id), part))
+  i32Of(drawingbadgerSessionInvariants(u32Of(id), toNimStr(part)))
 
 proc drawingbadgerSessionFeaturesJs*(id: int32, part: string): int32 {.
     exportc: "drawingbadger_session_features".} =
-  i32Of(drawingbadgerSessionFeatures(u32Of(id), part))
+  i32Of(drawingbadgerSessionFeatures(u32Of(id), toNimStr(part)))
 
 # ---------------------------------------------------------------------------
 # JS module surface (CommonJS + global), JS target only
@@ -198,6 +231,8 @@ globalThis.DrawingbadgerWasm = {
   drawingbadger_session_insert_asset: drawingbadger_session_insert_asset,
   drawingbadger_session_eval: drawingbadger_session_eval,
   drawingbadger_session_eval_with_unit: drawingbadger_session_eval_with_unit,
+  drawingbadger_session_solve: drawingbadger_session_solve,
+  drawingbadger_session_fuse: drawingbadger_session_fuse,
   drawingbadger_session_inspect: drawingbadger_session_inspect,
   drawingbadger_session_inspect_part: drawingbadger_session_inspect_part,
   drawingbadger_session_sync_status: drawingbadger_session_sync_status,

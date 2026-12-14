@@ -5,7 +5,10 @@
 ## `SceneError` exception from `errors.nim`; error messages match the Rust
 ## `thiserror` variants exactly.
 
-import std/[algorithm, json, math, options, os, sets, strutils, tables]
+import std/[algorithm, json, options, os, sets, strutils, tables]
+
+when not defined(js):
+  import std/math
 import ./[boolean, errors, export_opts, exporters, features, fs_roots, importers,
   instancing, invariants, mesh, ops, primitives, render, selector, spatial, units,
   vecmath]
@@ -1104,10 +1107,13 @@ proc exportScenePath*(self: Scene, path: string): int =
       raise
     except DrawingbadgerError as e:
       failOp(e.msg)
-    try:
-      int(getFileSize(path))
-    except OSError:
+    when defined(js):
       0
+    else:
+      try:
+        int(getFileSize(path))
+      except OSError:
+        0
   of "glb", "obj", "3mf", "stl", "step", "stp", "png", "svg":
     let bytes = self.exportSceneBytes(e)
     try:

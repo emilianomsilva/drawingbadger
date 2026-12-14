@@ -36,6 +36,19 @@ func normalizeLexically*(p: string): string =
   result = if absolute: "/" else: ""
   result.add(parts.join("/"))
 
+## Symlink probes: the JS backend has no filesystem, so no path is a link
+## (every entry simply does not exist there, reported as errno 2).
+when defined(js):
+  proc linkExists(p: string): bool = false
+  proc expandLink(p: string): string = p
+  proc existsDir(p: string): bool = false
+  proc existsFile(p: string): bool = false
+else:
+  proc linkExists(p: string): bool = p.symlinkExists()
+  proc expandLink(p: string): string = expandSymlink(p)
+  proc existsDir(p: string): bool = p.dirExists()
+  proc existsFile(p: string): bool = p.fileExists()
+
 ## Real path of an existing entry, resolving symlinks like
 ## `std::fs::canonicalize`; `none` (with errno 2, or 40 on a symlink
 ## loop) when the path does not exist. `p` must be absolute.
@@ -57,11 +70,11 @@ proc canonicalizeExisting(p: string): tuple[value: Option[string], errno: int] =
       resolved = resolved.parentDir()
     else:
       let next = if resolved == "/": "/" & comp else: resolved / comp
-      if next.symlinkExists():
+      if linkExists(next):
         inc hops
         if hops > MaxSymlinkHops:
           return (none(string), 40)
-        let target = expandSymlink(next)
+        let target = expandLink(next)
         var targetParts: seq[string] = @[]
         if target.startsWith("/"):
           resolved = "/"
@@ -71,7 +84,7 @@ proc canonicalizeExisting(p: string): tuple[value: Option[string], errno: int] =
         # Splice the link target in front of the still-unprocessed tail.
         pending = targetParts & pending[i..^1]
         i = 0
-      elif next.dirExists() or next.fileExists():
+      elif existsDir(next) or existsFile(next):
         resolved = next
       else:
         let errno = int(osLastError())
@@ -124,8 +137,8 @@ proc canonicalPath*(p: string): string =
         for k in countdown(tail.len - 1, 0):
           outPath = outPath / tail[k]
         return normalizeLexically(outPath)
-      if cur.symlinkExists():
-        let target = expandSymlink(cur)
+      if linkExists(cur):
+        let target = expandLink(cur)
         var nxt =
           if target.isAbsolute: target
           else: cur.parentDir() / target
@@ -188,7 +201,7 @@ proc parseRootsFrom*(args: openArray[string], envRoot: Option[string]): seq[stri
     raw.add(splitPaths(envRoot.get))
   for s in raw:
     let dir = s.strip()
-    if dir.len == 0 or not dir.dirExists():
+    if dir.len == 0 or not existsDir(dir):
       raise newException(DrawingbadgerError, "--root '" & dir & "' is not a folder")
     try:
       result.add(canonicalPath(dir))

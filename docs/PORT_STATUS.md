@@ -64,8 +64,12 @@ reads finished meshes.
   emulated-mman (verified), and `--mm:refc` hangs after the first eval —
   so per-operation allocations leak for the module instance's lifetime;
   hosts should instantiate a fresh module per long-lived session batch.
-  The JS backend route remains blocked by core stdlib usage (`osproc`)
-  under `--backend:js`; the C-ABI wasm build above is the supported one.
+  The JS backend (`src/builderbadger/wasm/js_bindings.nim`) also compiles
+  the full engine now (the Blender bridge's `osproc` use is isolated
+  behind `when not defined(js)`); eval/inspect/solve/export run under
+  Node (`tools/wasm_js_host_test.js`), but boolean assembly diverges
+  under `--backend:js`, so the C-ABI build remains the supported route
+  for boolean-heavy work.
 
 ## Assembly module (post-parity addition)
 
@@ -93,6 +97,9 @@ See the README "Assembly" section and
 1. Wasm builds use `--mm:none` (leaks per-operation allocations per
    module instance; see module notes). ORC corruption under
    wasm32/emulated-mman is a Nim/toolchain issue, not fixed by the port.
+   The JS backend compiles and runs eval/inspect/solve, but boolean
+   assembly diverges there (u64 edge keys / table iteration order under
+   `--backend:js`); the C-ABI build is the supported route.
 2. Owned boolean splice is perf-only slower (see module notes).
 3. `makeGear` lives in `core/curves.nim` rather than `primitives.nim`
    (dependency cycle; cosmetic).

@@ -11,14 +11,19 @@ type
   JsonParseError* = object of CatchableError
     ## Malformed JSON-RPC frame. `msg` is the serde-compatible description.
 
-proc cStrtod(s: cstring, endptr: ptr cstring): cdouble {.
-  importc: "strtod", header: "<stdlib.h>".}
+when not defined(js):
+  proc cStrtod(s: cstring, endptr: ptr cstring): cdouble {.
+    importc: "strtod", header: "<stdlib.h>".}
 
 proc parseDecimalFloat(s: string): float =
   ## Correctly-rounded decimal-to-binary conversion via libc `strtod`.
   ## Nim's `parseFloat` can be 1 ulp off for long mantissas, which would
   ## change the f64 value (and every later echo) vs serde_json.
-  float(cStrtod(s.cstring, nil))
+  when defined(js):
+    # JS `Number` is correctly rounded, and there is no libc strtod.
+    parseFloat(s)
+  else:
+    float(cStrtod(s.cstring, nil))
 
 # ---------------------------------------------------------------------------
 # Parsing
