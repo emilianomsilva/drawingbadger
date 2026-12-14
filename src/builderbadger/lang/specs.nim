@@ -119,6 +119,7 @@ proc opUsageHint*(name: string): Option[string] =
   of "inst", "instance": some("inst(proto, at=[(x,y,z),...], rot=[(rx,ry,rz),...], scale=, group=, name=)")
   of "solve": some("solve(pinned=[\"name\"], clearance=0.0, seat=false, max_iter=64, ignore_pairs=[[\"a\",\"b\"]], parts=[\"name\"], tolerance=)")
   of "fuse": some("fuse([\"a\",\"b\"], name=, tolerance=, min_area=0.0)")
+  of "dims": some("dims(part)")
   else: none(string)
 
 ## Progressive on-demand domain specs (loaded only when requested).

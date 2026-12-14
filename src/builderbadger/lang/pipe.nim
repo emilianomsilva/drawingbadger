@@ -513,7 +513,7 @@ const
     "revolve", "arc_tube", "tube", "extrude2d", "pipe", "hollow_cyl", "loft",
     "sheet", "thread", "helix", "sweep", "text3d", "text", "gear", "load",
     "import", "load_scene", "load_solid", "bezier", "nurbs", "bspline",
-    "clearance", "section", "features", "facts", "checkpoint", "rollback",
+    "clearance", "section", "dims", "features", "facts", "checkpoint", "rollback",
     "solve", "fuse",
     "undo", "units", "unit", "del", "remove", "group", "inst", "instance",
     "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs",
@@ -583,6 +583,7 @@ proc maxCallPositional(name: string): Option[int] =
   of "bezier": some(2)
   of "nurbs", "bspline": some(3)
   of "clearance", "section": some(2)
+  of "dims": some(1)
   of "solve": some(0)
   of "fuse": some(1)
   of "features", "facts": some(1)
@@ -678,6 +679,7 @@ proc allowedCallKwargs(name: string): Option[seq[string]] =
     some(@["points", "pts", "degree", "deg", "segs", "segments", "weights"])
   of "clearance": some(@["a", "b"])
   of "section": some(@["part", "p", "z"])
+  of "dims": some(@["part", "p"])
   of "solve":
     some(@["pinned", "clearance", "max_iter", "max_iterations", "seat",
       "ignore_pairs", "tolerance", "parts"])
@@ -2357,6 +2359,38 @@ proc evalCallInner(
     let rep = sectionZ(m, z)
     p.scene.pushNote(summary(rep, partName))
     return numVal(rep.area)
+  of "dims":
+    var m: PolyMesh
+    var partName = "part"
+    var src = none(Val)
+    if pos.len > 0:
+      src = some(pos[0])
+      if argNames.pos.len > 0 and argNames.pos[0].isSome:
+        partName = argNames.pos[0].get
+    elif kwm.hasKey("part"):
+      src = some(kwm["part"])
+      if argNames.kw.hasKey("part"):
+        partName = argNames.kw["part"]
+    elif kwm.hasKey("p"):
+      src = some(kwm["p"])
+      if argNames.kw.hasKey("p"):
+        partName = argNames.kw["p"]
+    if src.isNone:
+      raise newException(OpError, ctx & ": missing part")
+    if src.get.kind == vkStr:
+      partName = src.get.s
+      try:
+        m = p.scene.getPart(src.get.s)
+      except SceneError as e:
+        raise newException(OpError, ctx & ": " & e.msg)
+    else:
+      m = src.get.asMesh(ctx)
+    let sz = m.aabb().size
+    p.scene.pushNote("dims(" & partName & "): size=[" &
+      formatFloat(sz.x, ffDecimal, 3) & "," &
+      formatFloat(sz.y, ffDecimal, 3) & "," &
+      formatFloat(sz.z, ffDecimal, 3) & "]")
+    return listVal(@[numVal(sz.x), numVal(sz.y), numVal(sz.z)])
   of "solve":
     var known: seq[string] = @[]
     for n in p.scene.partNames():
