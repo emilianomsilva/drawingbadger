@@ -204,13 +204,14 @@ func pairIgnored(opts: FuseOptions, a, b: string): bool =
 # MTV computation
 # ---------------------------------------------------------------------------
 
-proc separatedBy(a, b: PolyMesh, delta: Vec3): bool =
+proc separatedBy(prepA: PreparedMesh, a, b: PolyMesh, delta: Vec3): bool =
   ## Exact separation predicate: no proper surface crossing (which catches
   ## arbitrarily shallow overlap without a scale tolerance) and no
   ## containment/coincidence (the contact classifier's only job here).
+  ## `prepA` is `prepareSurfaces(a)`, reused across bisection steps.
   var bt = b
   bt.translate(delta)
-  if surfacesCross(a, bt):
+  if surfacesCrossPrepared(prepA, prepareSurfaces(bt)):
     return false
   not clearance(a, bt).intersecting
 
@@ -283,6 +284,7 @@ proc computeMtv(a, b: PolyMesh): (float, Vec3) =
   let bbb = b.aabb()
   if not bba.isValid or not bbb.isValid:
     return (0.0, Vec3Zero)
+  let prepA = prepareSurfaces(a)
   let diagSum = bba.size.len + bbb.size.len
   var axes = mtvAxes(a, b)
   # Closest-pair and centre directions help concave parts, where the
@@ -323,19 +325,19 @@ proc computeMtv(a, b: PolyMesh): (float, Vec3) =
     if cand.t >= bestT:
       break
     var hi = cand.t
-    if not separatedBy(a, b, cand.dir * hi):
+    if not separatedBy(prepA, a, b, cand.dir * hi):
       # Touch/numeric under-shoot, or a concave mesh: grow until the
       # verified predicate separates, then bisect back to the boundary.
-      while hi < diagSum and not separatedBy(a, b, cand.dir * hi):
+      while hi < diagSum and not separatedBy(prepA, a, b, cand.dir * hi):
         hi = hi * 2.0 + 1e-12
-      if not separatedBy(a, b, cand.dir * hi):
+      if not separatedBy(prepA, a, b, cand.dir * hi):
         continue
     var lo = 0.0
     while true:
       let mid = 0.5 * (lo + hi)
       if mid == lo or mid == hi:
         break
-      if separatedBy(a, b, cand.dir * mid):
+      if separatedBy(prepA, a, b, cand.dir * mid):
         hi = mid
       else:
         lo = mid
