@@ -626,6 +626,20 @@ suite "boolean owned splice":
     check restored.faces.len == 6
     check restored.faces[1].verts == orig.faces[1].verts
 
+    # The borrowed finisher (production path) must produce the same
+    # kept-face geometry/attributes as the owned one.
+    let cube2 = spliceCube()
+    let lp2 = topPatch(cube2)
+    let prep2 = prepareSplice(lp2, cube2,
+      topPatchMesh(cube2, false), proc(p: Vec3): Vec3 = p).get
+    let borrowed = finishSpliceBorrowed(lp2, cube2, prep2, 77'u32)
+    check borrowed.faces.len == outp.faces.len
+    check borrowed.verts.len == outp.verts.len
+    check borrowed.faces[0].verts == outp.faces[0].verts
+    check borrowed.faces[0].opId == 77'u32
+    check borrowed.faces[0].uvs.len == 0
+    check borrowed.faces[0].colors.len == 0
+
 suite "boolean per-side driver":
   test "empty other keeps by operation table":
     let ta = fromVerts(vec3(0, 0, 0), vec3(1, 0, 0), vec3(0, 1, 0)).get

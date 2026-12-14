@@ -2015,12 +2015,17 @@ proc finishSpliceBorrowed*(
   result.verts.add a.verts
   result.verts.add prep.newWorldVerts
   for fi in lp.keep:
-    var f = a.faces[fi]
-    # Same attributes a global boolean gives every surviving face of A.
-    f.opId = opId
-    f.uvs.setLen(0)
-    f.colors.setLen(0)
-    result.faces.add f
+    let src = a.faces[fi]
+    # Same attributes a global boolean gives every surviving face of A,
+    # built field-wise so uvs/colors are dropped without copying them.
+    result.faces.add Face(
+      verts: src.verts,
+      lineage: src.lineage,
+      tags: src.tags,
+      opId: opId,
+      matId: src.matId,
+      surface: src.surface,
+    )
   result.faces.add prep.patchFaces
   result.compactUnusedVerts()
 
@@ -2123,8 +2128,8 @@ proc finishSpliceOwned*(
   var savedAttrs: seq[SavedFaceAttr] = @[]
   var ki = 0
   var oldFaces = move(a.faces)
-  for fi, f0 in oldFaces:
-    var f = f0
+  for fi in 0 ..< oldFaces.len:
+    var f = move(oldFaces[fi])
     if ki < keptLen and lp.keep[ki] == fi:
       keptOpIds.add f.opId
       if f.uvs.len > 0 or f.colors.len > 0:
