@@ -739,62 +739,78 @@ proc applySsaoAndSilhouettes(fb: var Framebuffer, vp: (int, int, int, int)) =
   if x0 >= x1 or y0 >= y1:
     return
   let w = fb.w
-  let v15 = splat(1.5'f32)
-  let v045 = splat(0.045'f32)
-  let v0025 = splat(0.0025'f32)
-  let vZero = splat(0.0'f32)
-  let vOne = splat(1.0'f32)
-  let v28 = splat(2.8'f32)
-  let v032 = splat(0.32'f32)
 
+  # Scalar per-lane pass (same arithmetic as the scalar tail below): the
+  # branchy NaN-aware vector min/max/select in `simd.nim` cost several
+  # times more per quad than plain float32 comparisons here, where the
+  # z-buffer only ever holds finite depths (0..1 geometry, 2.0 sentinel).
   for y in y0..<y1:
     var x = x0
     while x + 4 <= x1:
-      let z = loadSlice(toOpenArray(fb.zbuf, y * w + x, y * w + x + 3))
-      let fg = v15.ge(z)
-      if not fg.any:
-        x += 4
-        continue
-      let n0 = loadSlice(toOpenArray(fb.zbuf, y * w + x - 1, y * w + x + 2))
-      let n1 = loadSlice(toOpenArray(fb.zbuf, y * w + x + 1, y * w + x + 4))
-      let n2 = loadSlice(toOpenArray(fb.zbuf, (y - 1) * w + x, (y - 1) * w + x + 3))
-      let n3 = loadSlice(toOpenArray(fb.zbuf, (y + 1) * w + x, (y + 1) * w + x + 3))
-      let n4 = loadSlice(toOpenArray(fb.zbuf, (y - 1) * w + x - 1, (y - 1) * w + x + 2))
-      let n5 = loadSlice(toOpenArray(fb.zbuf, (y - 1) * w + x + 1, (y - 1) * w + x + 4))
-      let n6 = loadSlice(toOpenArray(fb.zbuf, (y + 1) * w + x - 1, (y + 1) * w + x + 2))
-      let n7 = loadSlice(toOpenArray(fb.zbuf, (y + 1) * w + x + 1, (y + 1) * w + x + 4))
-
-      let maxN = n0.max(n1).max(n2.max(n3)).max(n4.max(n5).max(n6.max(n7)))
-      let minN = n0.min(n1).min(n2.min(n3)).min(n4.min(n5).min(n6.min(n7)))
-      let maxDz = z - minN
-      let silMask = fg.maskAnd(maxN.gt(v15).maskOr(maxDz.gt(v045)))
-      let aoMask = fg.maskAnd(maxDz.gt(v0025))
-      let anyMask = silMask.maskOr(aoMask).bitmask()
-      if anyMask == 0:
-        x += 4
-        continue
-      let silBits = silMask.bitmask()
-      let aoOnlyBits = aoMask.bitmask() and not silBits
-      var factors: array[4, float32]
-      if aoOnlyBits != 0:
-        var occl = vZero
-        for nz in [n0, n1, n2, n3, n4, n5, n6, n7]:
-          let dz = z - nz
-          occl = occl + select(dz.gt(v0025), dz, vZero)
-        factors = (vOne - (occl * v28).min(v032)).toArray()
-      else:
-        factors = [1.0'f32, 1.0, 1.0, 1.0]
+      let rowBase = y * w + x
+      var zs: array[4, float32]
+      var anyFg = false
       for lane in 0..3:
-        let bit = 1'u8 shl lane
-        let ci = (y * w + x + lane) * 3
-        if (silBits and bit) != 0:
+        zs[lane] = fb.zbuf[rowBase + lane]
+        if zs[lane] <= 1.5'f32:
+          anyFg = true
+      if not anyFg:
+        x += 4
+        continue
+      for lane in 0..3:
+        let z = zs[lane]
+        if z > 1.5'f32:
+          continue
+        let n0 = fb.zbuf[rowBase - 1 + lane]
+        let n1 = fb.zbuf[rowBase + 1 + lane]
+        let n2 = fb.zbuf[rowBase - w + lane]
+        let n3 = fb.zbuf[rowBase + w + lane]
+        let n4 = fb.zbuf[rowBase - w - 1 + lane]
+        let n5 = fb.zbuf[rowBase - w + 1 + lane]
+        let n6 = fb.zbuf[rowBase + w - 1 + lane]
+        let n7 = fb.zbuf[rowBase + w + 1 + lane]
+        let mx01 = if n1 > n0: n1 else: n0
+        let mx23 = if n3 > n2: n3 else: n2
+        let mx45 = if n5 > n4: n5 else: n4
+        let mx67 = if n7 > n6: n7 else: n6
+        let mxLo = if mx23 > mx01: mx23 else: mx01
+        let mxHi = if mx67 > mx45: mx67 else: mx45
+        let maxN = if mxHi > mxLo: mxHi else: mxLo
+        let mn01 = if n1 < n0: n1 else: n0
+        let mn23 = if n3 < n2: n3 else: n2
+        let mn45 = if n5 < n4: n5 else: n4
+        let mn67 = if n7 < n6: n7 else: n6
+        let mnLo = if mn23 < mn01: mn23 else: mn01
+        let mnHi = if mn67 < mn45: mn67 else: mn45
+        let minN = if mnHi < mnLo: mnHi else: mnLo
+        let maxDz = z - minN
+        let ci = (rowBase + lane) * 3
+        if maxN > 1.5'f32 or maxDz > 0.045'f32:
           fb.rgb[ci] = uint8((uint16(fb.rgb[ci]) * 3'u16 + 150'u16) shr 3)
           fb.rgb[ci + 1] = uint8((uint16(fb.rgb[ci + 1]) * 3'u16 + 190'u16) shr 3)
           fb.rgb[ci + 2] = uint8((uint16(fb.rgb[ci + 2]) * 3'u16 + 260'u16) shr 3)
-        elif (aoOnlyBits and bit) != 0:
-          fb.rgb[ci] = uint8(float32(fb.rgb[ci]) * factors[lane])
-          fb.rgb[ci + 1] = uint8(float32(fb.rgb[ci + 1]) * factors[lane])
-          fb.rgb[ci + 2] = uint8(float32(fb.rgb[ci + 2]) * factors[lane])
+        elif maxDz > 0.0025'f32:
+          var occl = 0.0'f32
+          let dz0 = z - n0
+          if dz0 > 0.0025'f32: occl += dz0
+          let dz1 = z - n1
+          if dz1 > 0.0025'f32: occl += dz1
+          let dz2 = z - n2
+          if dz2 > 0.0025'f32: occl += dz2
+          let dz3 = z - n3
+          if dz3 > 0.0025'f32: occl += dz3
+          let dz4 = z - n4
+          if dz4 > 0.0025'f32: occl += dz4
+          let dz5 = z - n5
+          if dz5 > 0.0025'f32: occl += dz5
+          let dz6 = z - n6
+          if dz6 > 0.0025'f32: occl += dz6
+          let dz7 = z - n7
+          if dz7 > 0.0025'f32: occl += dz7
+          let factor = 1.0'f32 - min(occl * 2.8'f32, 0.32'f32)
+          fb.rgb[ci] = uint8(float32(fb.rgb[ci]) * factor)
+          fb.rgb[ci + 1] = uint8(float32(fb.rgb[ci + 1]) * factor)
+          fb.rgb[ci + 2] = uint8(float32(fb.rgb[ci + 2]) * factor)
       x += 4
     while x < x1:
       let z = fb.zbuf[y * w + x]

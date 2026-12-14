@@ -19,6 +19,31 @@ suite "render":
     check beU32(a, 16) == 128'u32
     check beU32(a, 20) == 128'u32
 
+  test "quad_and_iso_png_bytes_are_stable":
+    # Golden hashes lock the rasterizer (incl. the SSAO pass) byte-for-byte.
+    var m = makeBox(2.0, 2.0, 2.0, 1)
+    var ball = makeSphere(1.2, 16, 12, 1)
+    for p in mitems(ball.verts):
+      p.x += 3.0
+      p.z += 0.5
+    m.appendMesh(ball)
+    proc fnvHex(b: seq[uint8]): string =
+      # FNV-1a 64 golden hash (std/md5 is deprecated in Nim 2.4).
+      var h = 14695981039346656037'u64
+      for x in b:
+        h = (h xor uint64(x)) * 1099511628211'u64
+      result = newString(16)
+      const hexd = "0123456789abcdef"
+      for i in 0..<16:
+        result[15 - i] = hexd[int(h and 0xF'u64)]
+        h = h shr 4
+    let quad = renderQuadPngBytes(m, 128)
+    check quad.len == 11596
+    check fnvHex(quad) == "06c712a9bbb8e962"
+    let iso = renderViewPngBytes(m, 256, "iso")
+    check iso.len == 27003
+    check fnvHex(iso) == "a7aadaa36b93ea11"
+
   test "render_is_gc_safe":
     # Compile-time check: rendering touches no shared globals (the
     # framebuffer is per-call), so it may run on spawned threads.
