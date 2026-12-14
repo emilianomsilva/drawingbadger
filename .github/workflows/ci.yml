@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  # The Rust-parity differential is expensive to build (full cargo
+  # release of the oracle); run it nightly and on demand, not per push.
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Full test suite (parallel)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Nim 2.4.2 via choosenim
+        run: |
+          curl -sSf https://nim-lang.org/choosenim/init.sh | sh -s -- -y
+          echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
+          choosenim update 2.4.2
+          nim --version
+      - name: Cache nimble + test nimcaches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nimble
+            ~/.cache/nim
+            build/test-cache
+          key: nim-${{ runner.os }}-${{ hashFiles('src/**/*.nim', 'config.nims', 'tests/**/*.nim') }}
+          restore-keys: |
+            nim-${{ runner.os }}-
+      - name: Run every suite (TEST_JOBS=4)
+        run: nimble test
+        env:
+          TEST_JOBS: "4"
+
+  release:
+    name: Release binaries (LTO)
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Nim 2.4.2 via choosenim
+        run: |
+          curl -sSf https://nim-lang.org/choosenim/init.sh | sh -s -- -y
+          echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
+          choosenim update 2.4.2
+      - name: Build release binaries
+        run: nimble release
+      - name: Smoke the release CLI
+        run: |
+          build/release/drawingbadger --version
+          printf 'a = box(1,1,1)\n' | build/release/drawingbadger eval -
+
+  wasm:
+    name: Wasm build + Node host test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Nim 2.4.2 via choosenim
+        run: |
+          curl -sSf https://nim-lang.org/choosenim/init.sh | sh -s -- -y
+          echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
+          choosenim update 2.4.2
+      - name: Install wasm toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-19 lld-19 wasi-libc libclang-rt-19-dev-wasm32
+      - name: Build wasm artifact
+        run: bash scripts/build_wasm.sh
+        env:
+          CLANG: clang-19
+      - name: Run Node host tests (C ABI + JS backend)
+        run: |
+          node tools/wasm_host_test.js build/drawingbadger.wasm
+          nim c --backend:js --path:src --outdir:build/agent-wasm-js \
+            src/builderbadger/wasm/js_bindings.nim
+          node tools/wasm_js_host_test.js build/agent-wasm-js/js_bindings.js
+
+  parity:
+    name: Rust differential parity (nightly)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Nim 2.4.2 via choosenim
+        run: |
+          curl -sSf https://nim-lang.org/choosenim/init.sh | sh -s -- -y
+          echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
+          choosenim update 2.4.2
+      - name: Build the Rust oracle
+        working-directory: references/sculta-main
+        run: cargo build --release
+      - name: Run parity harness
+        run: nimble parity
