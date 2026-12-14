@@ -164,6 +164,13 @@ Development/test builds keep Nim's debug profile on purpose.
   suites / 308 checks).
 - `nimble parity` runs the differential harness against the Rust
   reference: **31/31 fixtures pass**, with and without `--ignore-text`.
+  The oracle (`references/sculta-main`) is a vendored, locally renamed
+  tree kept out of git, so parity and the MCP differential suites run
+  locally; in CI they skip cleanly (the upstream `wrong-nebula/sculta`
+  v0.4.6 tag is a different tree — measured 20/31 with topology
+  divergences). Push CI (`.github/workflows/ci.yml`) runs the full
+  suite minus oracle differentials, the LTO release build, and the
+  wasm C-ABI + JS Node host tests.
 - Differential probes vs locally built Rust binaries: boolean/batch/
   decimate fuzz, GLB/STEP identity across shapes modulo brand strings,
   print exports (3MF entries identical; GLB/STEP brand-only diffs),
