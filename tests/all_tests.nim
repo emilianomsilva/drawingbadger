@@ -8,3 +8,10 @@ include texport
 include tbvh4
 include tcdt
 include tboolean
+include tcore_assembly
+include tlang_solve_fuse
+include tcli_args
+include tserver_handlers
+include twasm_session
+include tmcp_server
+include tstrict_warnings
