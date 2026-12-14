@@ -108,7 +108,14 @@ See the README "Assembly" section and
    saved patch faces per call); kept-face construction was optimized
    2026-12-14 (field-wise in borrowed, move-based loop in owned;
    huge localized eval 37.8 ms -> 35.2 ms, outputs unchanged).
-3. Legacy-compatibility spellings are kept in code on purpose: pre-rename
+3. `makeGear` lives in `core/curves.nim` rather than `primitives.nim`
+   (dependency cycle; cosmetic). Moving it (with `makeExtrude2dWithHoles`
+   and helpers) was attempted 2026-12-14 both into `primitives.nim` and
+   into a dedicated `polygon2d.nim`: native behaviour was identical,
+   but the wasm (`--mm:none`) build's heap corruption rate rose
+   measurably (host flow 8/10 vs 10/10 without the move, bisect-verified
+   with fresh nimcaches). Revisit when a bounded wasm MM exists.
+4. Legacy-compatibility spellings are kept in code on purpose: pre-rename
    GLB generator/yup detection (`core/importers.nim`), acceptance of the
    legacy `.sculta` script extension alongside `.dbadger`
    (`cad/loader.nim`, `print/lib.nim`), the Rust-generated STEP fixtures
