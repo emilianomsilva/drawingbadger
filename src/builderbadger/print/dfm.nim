@@ -457,6 +457,157 @@ func chainGap2d(a: seq[Pt2], b: seq[Pt2]): float =
     minD = fmin(minD, minPtToPolyline2d(p, a))
   minD
 
+# Exact nearest-distance index over support-chain segments. Queries
+# return the same value as scanning every segment with distPtSeg2d
+# (sqrt of the minimum squared distance, same arithmetic); BVH subtree
+# pruning uses bbox lower bounds with a margin far above rounding
+# error, so a pruned segment can never hold the true minimum.
+type
+  SupportSeg = object
+    ax, ay, bx, by: float
+    minX, minY, maxX, maxY: float
+    cx, cy: float
+
+  SegBvhNode = object
+    lo, hi: int
+    minX, minY, maxX, maxY: float
+    left, right: int
+
+func makeSupportSeg(a: Pt2, b: Pt2): SupportSeg =
+  SupportSeg(
+    ax: a.x, ay: a.y, bx: b.x, by: b.y,
+    minX: fmin(a.x, b.x), minY: fmin(a.y, b.y),
+    maxX: fmax(a.x, b.x), maxY: fmax(a.y, b.y),
+    cx: 0.5 * (a.x + b.x), cy: 0.5 * (a.y + b.y))
+
+func supportSegDistSq(qx: float, qy: float, s: SupportSeg): float =
+  let vx = s.bx - s.ax
+  let vy = s.by - s.ay
+  let l2 = vx * vx + vy * vy
+  if l2 < 1e-12:
+    let dx = qx - s.ax
+    let dy = qy - s.ay
+    return dx * dx + dy * dy
+  let t = clamp(((qx - s.ax) * vx + (qy - s.ay) * vy) / l2, 0.0, 1.0)
+  let ex = qx - (s.ax + t * vx)
+  let ey = qy - (s.ay + t * vy)
+  ex * ex + ey * ey
+
+proc buildSegBvhRange(
+    segs: seq[SupportSeg], order: var seq[int],
+    nodes: var seq[SegBvhNode], lo: int, hi: int,
+): int =
+  let idx = nodes.len
+  nodes.add(SegBvhNode(lo: lo, hi: hi, left: -1, right: -1))
+  var minX = Inf
+  var minY = Inf
+  var maxX = NegInf
+  var maxY = NegInf
+  var cMinX = Inf
+  var cMinY = Inf
+  var cMaxX = NegInf
+  var cMaxY = NegInf
+  for oi in lo..<hi:
+    let s = segs[order[oi]]
+    minX = fmin(minX, s.minX)
+    minY = fmin(minY, s.minY)
+    maxX = fmax(maxX, s.maxX)
+    maxY = fmax(maxY, s.maxY)
+    cMinX = fmin(cMinX, s.cx)
+    cMinY = fmin(cMinY, s.cy)
+    cMaxX = fmax(cMaxX, s.cx)
+    cMaxY = fmax(cMaxY, s.cy)
+  nodes[idx].minX = minX
+  nodes[idx].minY = minY
+  nodes[idx].maxX = maxX
+  nodes[idx].maxY = maxY
+  if hi - lo <= 4:
+    return idx
+  var tmp: seq[int] = @[]
+  for oi in lo..<hi:
+    tmp.add(order[oi])
+  if cMaxX - cMinX >= cMaxY - cMinY:
+    tmp.sort(proc(a: int, b: int): int = totalCmp(segs[a].cx, segs[b].cx))
+  else:
+    tmp.sort(proc(a: int, b: int): int = totalCmp(segs[a].cy, segs[b].cy))
+  for k, v in tmp:
+    order[lo + k] = v
+  let mid = lo + (hi - lo) div 2
+  let leftChild = buildSegBvhRange(segs, order, nodes, lo, mid)
+  let rightChild = buildSegBvhRange(segs, order, nodes, mid, hi)
+  nodes[idx].left = leftChild
+  nodes[idx].right = rightChild
+  idx
+
+proc buildSegBvh(
+    segs: seq[SupportSeg]
+): (seq[int], seq[SegBvhNode]) =
+  var order = newSeq[int](segs.len)
+  for i in 0..<segs.len:
+    order[i] = i
+  var nodes: seq[SegBvhNode] = @[]
+  if segs.len > 0:
+    discard buildSegBvhRange(segs, order, nodes, 0, segs.len)
+  (order, nodes)
+
+proc segBvhNearestDist(
+    q: Pt2, segs: seq[SupportSeg], order: seq[int],
+    nodes: seq[SegBvhNode],
+): float =
+  if nodes.len == 0:
+    return Inf
+  # Best-first traversal: pop the node with the smallest bbox lower
+  # bound; stop when it exceeds the incumbent (every queued node then
+  # exceeds it too, so no pruned segment can hold the true minimum).
+  var best2 = Inf
+  var heap: seq[(float, int)] = @[(0.0, 0)]
+  proc heapPush(lb2: float, idx: int) =
+    heap.add((lb2, idx))
+    var i = heap.len - 1
+    while i > 0:
+      let parent = (i - 1) div 2
+      if heap[parent][0] <= heap[i][0]:
+        break
+      swap(heap[parent], heap[i])
+      i = parent
+  proc heapPop(): (float, int) =
+    result = heap[0]
+    let last = heap.pop()
+    if heap.len > 0:
+      heap[0] = last
+      var i = 0
+      while true:
+        let leftChild = 2 * i + 1
+        let rightChild = leftChild + 1
+        var smallest = i
+        if leftChild < heap.len and heap[leftChild][0] < heap[smallest][0]:
+          smallest = leftChild
+        if rightChild < heap.len and
+            heap[rightChild][0] < heap[smallest][0]:
+          smallest = rightChild
+        if smallest == i:
+          break
+        swap(heap[i], heap[smallest])
+        i = smallest
+  proc nodeLb2(node: SegBvhNode): float =
+    let dx = fmax(fmax(node.minX - q.x, q.x - node.maxX), 0.0)
+    let dy = fmax(fmax(node.minY - q.y, q.y - node.maxY), 0.0)
+    dx * dx + dy * dy
+  while heap.len > 0:
+    let (lb2, ni) = heapPop()
+    if lb2 > best2 + 1e-9 * (best2 + 1.0):
+      break
+    let node = nodes[ni]
+    if node.left < 0:
+      for oi in node.lo..<node.hi:
+        let d2 = supportSegDistSq(q.x, q.y, segs[order[oi]])
+        if d2 < best2:
+          best2 = d2
+    else:
+      heapPush(nodeLb2(nodes[node.left]), node.left)
+      heapPush(nodeLb2(nodes[node.right]), node.right)
+  sqrt(best2)
+
 func distPtSeg3d(p: Vec3, a: Vec3, b: Vec3): float =
   let ab = b - a
   let l2 = ab.lenSq
@@ -2315,11 +2466,16 @@ proc auditMesh*(
         if nearestFromI.isFinite and nearestFromI > maxChainGap:
           maxChainGap = nearestFromI
       var maxCeilingDist = 0.0
+      var supportSegs: seq[SupportSeg] = @[]
+      for pts in chainPts:
+        if pts.len == 1:
+          supportSegs.add(makeSupportSeg(pts[0], pts[0]))
+        else:
+          for i in 0..<(pts.len - 1):
+            supportSegs.add(makeSupportSeg(pts[i], pts[i + 1]))
+      let (segOrder, segNodes) = buildSegBvh(supportSegs)
       let distToChains = proc(q: Pt2): float =
-        var best = Inf
-        for pts in chainPts:
-          best = fmin(best, minPtToPolyline2d(q, pts))
-        best
+        segBvhNearestDist(q, supportSegs, segOrder, segNodes)
       for (u, v) in unsupportedEdges:
         if u >= mesh.verts.len or v >= mesh.verts.len:
           continue

@@ -266,6 +266,66 @@ suite "dfm":
     check rep.checks["bridges"] == dcsPass
     check rep.stats.bridgeFaceCount > 0
 
+  test "subdivided multi-chain ceiling span is exact":
+    # Regression pin for the support-segment BVH behind the
+    # multi-chain span computation: the measured span (2x the
+    # farthest ceiling sample distance to the support chains) must
+    # stay at its pre-BVH value.
+    proc makeCornerSlab(n: int): PolyMesh =
+      let half = 60.0
+      let cell = 2.0 * half / float(n)
+      var m = newPolyMesh()
+      var bot = newSeq[seq[int]](n + 1)
+      var top = newSeq[seq[int]](n + 1)
+      for ix in 0..n:
+        bot[ix] = newSeq[int](n + 1)
+        top[ix] = newSeq[int](n + 1)
+        for iy in 0..n:
+          let x = -half + float(ix) * cell
+          let y = -half + float(iy) * cell
+          bot[ix][iy] = m.addVert(vec3(x, y, 40.0))
+          top[ix][iy] = m.addVert(vec3(x, y, 45.0))
+      for ix in 0..<n:
+        for iy in 0..<n:
+          discard m.addFace(@[bot[ix][iy], bot[ix][iy + 1],
+            bot[ix + 1][iy + 1], bot[ix + 1][iy]], 1, none(string))
+          discard m.addFace(@[top[ix][iy], top[ix + 1][iy],
+            top[ix + 1][iy + 1], top[ix][iy + 1]], 1, none(string))
+      for ix in 0..<n:
+        discard m.addFace(@[bot[ix][0], bot[ix + 1][0],
+          top[ix + 1][0], top[ix][0]], 1, none(string))
+        discard m.addFace(@[bot[ix][n], top[ix][n],
+          top[ix + 1][n], bot[ix + 1][n]], 1, none(string))
+      for iy in 0..<n:
+        discard m.addFace(@[bot[0][iy], top[0][iy],
+          top[0][iy + 1], bot[0][iy + 1]], 1, none(string))
+        discard m.addFace(@[bot[n][iy], bot[n][iy + 1],
+          top[n][iy + 1], top[n][iy]], 1, none(string))
+      var pilL = newSeq[int](n + 1)
+      var pilR = newSeq[int](n + 1)
+      for iy in 0..n:
+        let y = -half + float(iy) * cell
+        pilL[iy] = m.addVert(vec3(-half, y, 0.0))
+        pilR[iy] = m.addVert(vec3(half, y, 0.0))
+      for iy in 0..<n:
+        if iy < n div 12 or iy >= n - n div 12:
+          discard m.addFace(@[bot[0][iy], bot[0][iy + 1],
+            pilL[iy + 1], pilL[iy]], 1, none(string))
+          discard m.addFace(@[bot[n][iy], pilR[iy],
+            pilR[iy + 1], bot[n][iy + 1]], 1, none(string))
+      m
+    var opts = defaultDfmOptions()
+    opts.skipWallThickness = true
+    let rep = auditMesh(makeCornerSlab(36), getPrinter("bambu_p1s").get,
+      getMaterial("PLA").get, opts)
+    check rep.checks["bridges"] == dcsFail
+    var span = -1.0
+    for iss in rep.issues:
+      if iss.check == "bridges" and iss.measuredValue.isSome:
+        span = iss.measuredValue.get
+        check iss.count == 36 * 36
+    check abs(span - 153.075468) < 1e-3
+
   test "intersecting parts clearance fail":
     let p1s = getPrinter("bambu_p1s").get
     let pla = getMaterial("PLA").get
