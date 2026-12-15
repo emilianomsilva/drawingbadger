@@ -161,14 +161,14 @@ Development/test builds keep Nim's debug profile on purpose.
 ## Verification
 
 - `nimble test` runs every `tests/t*.nim` file as its own binary:
-  **74 files, 1,098 checks, all passing** — core 419 (incl. legacy
-  suites and the new `tcore_assembly`), lang 147 (incl.
-  `tlang_solve_fuse`), cli 82, mcp 83, server 45 (all include the new
+  **75 files, 1,113 checks, all passing** — core 421 (incl. legacy
+  suites and the new `tcore_assembly`), lang 157 (incl.
+  `tlang_solve_fuse`), cli 82, mcp 84, server 46 (all include the new
   assembly-flag checks), strict 2 (the new `tstrict_warnings` warning
   gate), wasm 40 (solve/fuse over native and C-ABI pointers), cad 169,
-  bim 33 and print 78.
+  bim 33 and print 79.
 - `nimble smoke` runs the aggregate suite (`tests/all_tests.nim`, 17
-  suites / 308 checks).
+  suites / 310 checks).
 - `nimble parity` runs the differential harness against the Rust
   reference: **31/31 fixtures pass**, with and without `--ignore-text`.
   The oracle (`references/sculta-main`) is a vendored, locally renamed
