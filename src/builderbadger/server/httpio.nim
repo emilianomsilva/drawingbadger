@@ -227,32 +227,10 @@ type
     brkTimeout
     brkIo
 
-## Read up to `maxBytes` of buffered-or-arriving input. `timeoutMs` is
-## the remaining-deadline budget for the fill when the buffer is empty.
-proc readSome*(r: var ConnReader, maxBytes: int,
-    timeoutMs: int): tuple[data: string, kind: BodyReadKind] =
-  if r.available == 0 and not r.eofSeen:
-    case r.fillOnce(timeoutMs)
-    of foData:
-      discard
-    of foEof:
-      return ("", brkEof)
-    of foTimeout:
-      return ("", brkTimeout)
-    of foIo:
-      return ("", brkIo)
-  if r.available == 0:
-    return ("", brkEof)
-  let take = min(r.available, maxBytes)
-  result = (r.buf[r.pos..<r.pos + take], brkData)
-  r.pos += take
-  # No eager compaction: the remainder stays buffered at `pos` and the
-  # next `fillOnce` compacts in place (or truncates once drained).
-
-## Read up to `maxBytes` directly into `dest[destPos..<destPos+n]`,
-## with the same semantics as `readSome` but no intermediate string:
-## buffered bytes are `copyMem`-copied into the caller's preallocated
-## body buffer. `destPos + n <= dest.len` must hold for the bytes taken.
+## Read up to `maxBytes` directly into `dest[destPos..<destPos+n]`
+## (no intermediate string): buffered bytes are `copyMem`-copied into
+## the caller's preallocated body buffer.
+## `destPos + n <= dest.len` must hold for the bytes taken.
 proc readSomeInto*(r: var ConnReader, dest: var seq[byte], destPos: int,
     maxBytes: int, timeoutMs: int): tuple[n: int, kind: BodyReadKind] =
   if r.available == 0 and not r.eofSeen:

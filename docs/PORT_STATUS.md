@@ -111,7 +111,7 @@ See the README "Assembly" section and
 3. `makeGear` lives in `core/curves.nim` rather than `primitives.nim`
    (dependency cycle; cosmetic). Moving it (with `makeExtrude2dWithHoles`
    and helpers) was attempted 2026-12-14 both into `primitives.nim` and
-   into a dedicated `polygon2d.nim`: native behaviour was identical,
+   into a dedicated `polygon2d.nim`: native behavior was identical,
    but the wasm (`--mm:none`) build's heap corruption rate rose
    measurably (host flow 8/10 vs 10/10 without the move, bisect-verified
    with fresh nimcaches). Revisit when a bounded wasm MM exists.
@@ -131,11 +131,11 @@ built Rust oracle binaries. Sizes from `stat` on 2026-12-14:
 
 | Binary | Nim release | Rust oracle |
 |---|---|---|
-| `drawingbadger` | 3,518,376 B | 3,334,584 B |
-| `drawingbadger-mcp` | 3,522,368 B | 3,395,960 B |
-| `drawingbadger-print` | 3,760,376 B | 3,740,600 B |
-| `drawingbadger-server` | 3,362,544 B | 3,260,632 B |
-| `drawingbadger-cad` | 3,670,384 B | — |
+| `drawingbadger` | 3,620,832 B | 3,334,584 B |
+| `drawingbadger-mcp` | 3,628,920 B | 3,395,960 B |
+| `drawingbadger-print` | 3,862,944 B | 3,740,600 B |
+| `drawingbadger-server` | 3,465,000 B | 3,260,632 B |
+| `drawingbadger-cad` | 3,776,936 B | 3,638,328 B |
 
 Timings (`python3 tools/bench.py <binary> 5`, medians, i7-4500U,
 2026-12-14). The residence workloads use `bim(...)` ops the older
@@ -145,9 +145,9 @@ oracle build predates, so only the kernel rows have a Rust column:
 |---|---|---|
 | `--version` | 1 ms | 1 ms |
 | residence `eval --scene` GLB | 5 ms | — |
-| residence `eval --render` 900×900 iso | 24 ms | — |
+| residence `eval --render` 900×900 iso | 17 ms | — |
 | kernel boolean chain `eval` | 82 ms | 125 ms |
-| kernel `eval --render` 900×900 iso | 120 ms | 208 ms |
+| kernel `eval --render` 900×900 iso | 116 ms | 208 ms |
 
 Rendered PNGs are byte-identical between the two (same md5:
 kernel-render `9d412a58…`, residence-render `f5c9aa50…`); GLB/STEP

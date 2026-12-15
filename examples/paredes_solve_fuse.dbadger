@@ -2,7 +2,7 @@
 # resolved two ways — fuse() merges same-material walls whose corners
 # interpenetrate; solve() nudges the corner column out of the walls
 # (different material/class, so it must stay a separate part).
-# Units: millimetres.
+# Units: millimeters.
 units("mm")
 
 laje = box(8000, 10000, 200) | translate(0, 0, 700) | bim(ifc="IfcSlab", storey="Térreo", material="Concreto armado")

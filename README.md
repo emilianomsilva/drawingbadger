@@ -61,7 +61,7 @@ references/sculta-main/   read-only Rust oracle
 ## BIM / IFC export
 
 Tag parts with the `bim(...)` pipe op and export `.ifc` (IFC4, geometry in
-millimetres, deterministic GUIDs and storey hierarchy):
+millimeters, deterministic GUIDs and storey hierarchy):
 
 ```
 units("mm")

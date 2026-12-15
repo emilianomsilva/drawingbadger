@@ -1,6 +1,6 @@
 # Small single-storey house (Brazilian residential construction).
 # English comments; part/storey/room labels are the author's own (kept verbatim on export).
-# Units: millimetres. Walls: external masonry 200 mm, internal partition 150 mm.
+# Units: millimeters. Walls: external masonry 200 mm, internal partition 150 mm.
 units("mm")
 
 # Foundations: isolated footings (sapatas) under the four corner columns

@@ -7,8 +7,9 @@
 # with bounds/overflow checks off (release-only; measured ~20% on the
 # render path with byte-identical PNG output) plus clang LTO by default,
 # and are stripped at link time (-s). LTO + checks-off measured
-# 2026-12-14 (tools/bench.py): render 56ms -> 23ms, kernel eval
-# 132ms -> 84ms on this machine, ahead of the Rust oracle (127ms).
+# 2026-12-14 (tools/bench.py): residence-render-900 56ms -> 17ms,
+# kernel eval 132ms -> 82ms on this machine, ahead of the Rust oracle
+# (125ms).
 #
 # Env overrides:
 #   RELEASE_LTO=0   build without clang/LTO (gcc, checks still off)
